@@ -81,7 +81,7 @@ class PublishReleaseTests(unittest.TestCase):
         gh = FakeGitHub()
         release = self.publish(gh)
         self.assertFalse(release['draft'])
-        self.assertEqual(release['name'], 'GNSS Caster 3.5.0')
+        self.assertEqual(release['name'], 'v3.5.0')
         self.assertEqual({item['name'] for item in release['assets']}, {'gnss-caster-install.sh', 'SHA256SUMS'})
         create = gh.mutations()[0]
         self.assertEqual(create[:3], ['release', 'create', 'v3.5.0'])
@@ -102,7 +102,7 @@ class PublishReleaseTests(unittest.TestCase):
         release = self.publish(gh)
         self.assertFalse(release['draft'])
         self.assertFalse(release['prerelease'])
-        self.assertEqual(release['name'], 'GNSS Caster 3.5.0')
+        self.assertEqual(release['name'], 'v3.5.0')
         self.assertIn('--clobber', next(call for call in gh.mutations() if call[1] == 'upload'))
 
     def test_rerun_for_the_same_commit_changes_nothing(self):
@@ -119,6 +119,18 @@ class PublishReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(publisher.PublishError, 'never replaced'):
             self.publish(gh)
         self.assertFalse(any('--clobber' in call for call in gh.mutations()))
+
+    def test_generated_titles_of_earlier_releases_become_the_version_alone(self):
+        calls = []
+        releases = [{'tag_name': 'v3.4.1', 'name': 'GNSS Caster 3.4.1', 'draft': False},
+                    {'tag_name': 'v3.4.0', 'name': 'Field release', 'draft': False},
+                    {'tag_name': 'v3.5.0', 'name': 'v3.5.0', 'draft': False}]
+
+        def gh(arguments):
+            calls.append(arguments)
+            return ''.join(json.dumps(item) + '\n' for item in releases) if arguments[0] == 'api' else ''
+        publisher.shorten_old_titles(REPO, gh=gh)
+        self.assertEqual(calls[1:], [['release', 'edit', 'v3.4.1', '--repo', REPO, '--title', 'v3.4.1']])
 
     def test_invalid_tag_and_missing_files_are_refused(self):
         for tag in ('3.5.0', 'v3.5', 'v3.5.0-rc1', 'v3.5.0;id', 'v03.5.0'):
