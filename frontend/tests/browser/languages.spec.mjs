@@ -60,7 +60,9 @@ test("Russian nested tabs and edit dialogs render without losing translations", 
   ).toBeVisible();
   await page.getByRole("button", { name: "Отмена", exact: true }).click();
   await page.goto("/dashboard");
-  await expect(page.getByText("Передача", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("main").getByText("Передача", { exact: true }),
+  ).toBeVisible();
   await page.screenshot({
     path: "../validation/ui/overview-desktop-ru.png",
     fullPage: true,
@@ -157,7 +159,9 @@ test("Russian mobile pages fit and restore still needs the literal confirmation 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => localStorage.setItem("gnss_language", "ru"));
   await page.goto("/dashboard");
-  await expect(page.getByText("Передача", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("main").getByText("Передача", { exact: true }),
+  ).toBeVisible();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,

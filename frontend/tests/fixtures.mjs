@@ -119,11 +119,11 @@ export function fixture(pathname) {
     },
     "/api/status": {
       status: "ok",
+      uptime_seconds: 8280,
       system: {
         hostname: "caster.local",
         platform: "Linux",
-        version: "3.3.0",
-        uptime: "2h 18m",
+        version: "3.6.0",
       },
       resources: {
         cpu_percent: 12.8,

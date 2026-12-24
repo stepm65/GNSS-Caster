@@ -30,7 +30,7 @@ export function LanguagePicker() {
           borderRadius: "999px !important",
           m: 0,
           px: 1.25,
-          py: 0.5,
+          py: 0.75,
           minWidth: 40,
           fontSize: ".72rem",
           fontWeight: 700,
@@ -40,8 +40,8 @@ export function LanguagePicker() {
         },
         "& .MuiToggleButtonGroup-grouped.Mui-selected, & .MuiToggleButtonGroup-grouped.Mui-selected:hover":
           {
-            bgcolor: "primary.main",
-            color: "primary.contrastText",
+            bgcolor: (th) => th.awg.accent,
+            color: "#281800",
           },
       }}
     >

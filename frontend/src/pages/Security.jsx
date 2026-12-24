@@ -540,7 +540,7 @@ function Tokens() {
           {
             key: "expires",
             render: (token) =>
-              token.expires ? date(token.expires) : t("Never"),
+              token.expires ? date(token.expires) : t("No expiry"),
           },
           {
             key: "last_used",

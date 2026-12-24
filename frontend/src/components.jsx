@@ -180,6 +180,7 @@ export function Panel({ title, caption, action, children, sx }) {
           xs: 2,
           md: 3,
         },
+        borderRadius: "18px",
         ...sx,
       }}
     >
@@ -413,6 +414,8 @@ export function Fields({ schema, value, onChange, disabled }) {
                   f.type === "password" ? "new-password" : undefined
                 }
                 slotProps={{
+                  // The browser always draws its own date placeholder.
+                  inputLabel: f.type === "date" ? { shrink: true } : undefined,
                   htmlInput: {
                     min: f.min,
                     max: f.max,
