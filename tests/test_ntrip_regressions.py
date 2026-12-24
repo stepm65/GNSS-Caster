@@ -25,6 +25,10 @@ import uuid
 SOURCE = (Path(__file__).resolve().parents[1] / 'gnss-caster-install.sh').read_text(encoding='utf-8')
 
 
+HISTORY = SimpleNamespace(begin=lambda *args: None, end=lambda *args: None,
+                          keep=lambda ids: None, recover=lambda: None, init_app=lambda app: None)
+
+
 def embedded_class(module, name, namespace):
     body = SOURCE.split(f"cat > $APP/{module} << 'EOF'\n", 1)[1].split('\nEOF\n', 1)[0]
     node = next(n for n in ast.parse(body).body if isinstance(n, ast.ClassDef) and n.name == name)
@@ -34,7 +38,8 @@ def embedded_class(module, name, namespace):
 
 def server_type(namespace=None):
     ns = dict(socket=socket, threading=threading, time=time, uuid=uuid,
-              logger=logging.getLogger('test.ntrip'), text=lambda value: value, admission_guard=nullcontext)
+              logger=logging.getLogger('test.ntrip'), text=lambda value: value, admission_guard=nullcontext,
+              rover_history=HISTORY)
     ns.update(namespace or {})
     return embedded_class('ntrip/core.py', 'NTRIPServer', ns), ns
 

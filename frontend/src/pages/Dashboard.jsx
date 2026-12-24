@@ -1,9 +1,10 @@
-import React from "react";
+import React, { useContext } from "react";
 import { Alert, Box, Button, Stack, Typography } from "@mui/material";
 import CellTower from "@mui/icons-material/CellTower";
 import Refresh from "@mui/icons-material/Refresh";
 import ChevronRight from "@mui/icons-material/ChevronRight";
 import { t, getLocale, serverMessage } from "../i18n";
+import { Session } from "../session";
 import { useResource } from "../hooks";
 import {
   DataTable,
@@ -367,6 +368,34 @@ function ReadyBanner({ resource }) {
     </Alert>
   );
 }
+function SetupBanner({ counts }) {
+  const { canEdit } = useContext(Session);
+  if (!canEdit || !counts) return null;
+  const missing = [
+    [counts.base_stations, t("a receiver")],
+    [counts.mountpoints, t("a mountpoint")],
+    [counts.rovers, t("a rover")],
+  ]
+    .filter(([count]) => count === 0)
+    .map(([, name]) => name);
+  if (!missing.length) return null;
+  return (
+    <Alert
+      severity="info"
+      sx={{ mb: 2.5 }}
+      action={
+        <Button size="small" href="/setup">
+          {t("Open the wizard")}
+        </Button>
+      }
+    >
+      <Typography fontWeight={650}>{t("Setup is not finished")}</Typography>
+      <Typography variant="body2">
+        {t("Still missing: {0}", [missing.join(", ")])}
+      </Typography>
+    </Alert>
+  );
+}
 export function Dashboard() {
   const health = useResource("/api/diagnostics", 15000),
     system = useResource("/api/status"),
@@ -402,6 +431,7 @@ export function Dashboard() {
       <ResourceState resource={health} />
       <ResourceState resource={system} />
       <ResourceState resource={ntrip} />
+      <SetupBanner counts={system.data?.database} />
       <ReadyBanner resource={ready} />
       <Box
         sx={(th) => ({

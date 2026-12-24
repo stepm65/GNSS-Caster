@@ -62,6 +62,7 @@ import { Diagnostics, Rovers, Mountpoints, Logs, Rtcm } from "./pages/Core";
 const Stations = lazy(() => import("./pages/Stations"));
 const System = lazy(() => import("./pages/System"));
 const Security = lazy(() => import("./pages/Security"));
+const Setup = lazy(() => import("./pages/Setup"));
 const Login = lazy(() => import("./pages/Login"));
 const boot = JSON.parse(
   document.getElementById("gnss-bootstrap")?.textContent || "{}",
@@ -104,6 +105,7 @@ function Content() {
     );
   if (path === "/dashboard" || path === "/") return <Dashboard />;
   if (path.startsWith("/base_stations")) return <Stations />;
+  if (path === "/setup") return <Setup />;
   if (path === "/diagnostics") return <Diagnostics />;
   if (path === "/rovers") return <Rovers />;
   if (path === "/mountpoints") return <Mountpoints />;
