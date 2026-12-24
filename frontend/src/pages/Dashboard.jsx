@@ -13,7 +13,6 @@ import {
   Panel,
   ResourceState,
   Status,
-  bytes,
   number,
 } from "../components";
 
@@ -173,7 +172,12 @@ function StationCard({ station, live, error }) {
         items={[
           [t("Frames received"), number(station.frames_parsed)],
           [t("CRC errors"), number(station.crc_failures)],
-          [t("Received data"), bytes(live?.bytes_received)],
+          [
+            t("Corrections, 24 h"),
+            station.availability_24h == null
+              ? "—"
+              : `${number(station.availability_24h)} %`,
+          ],
         ]}
       />
       {rule}
@@ -315,6 +319,14 @@ function StationTable({ stations, live, error }) {
               s.last_frame_age_seconds == null || error
                 ? "—"
                 : t("{0} s", [number(s.last_frame_age_seconds)]),
+          },
+          {
+            key: "availability_24h",
+            label: t("Corrections, 24 h"),
+            render: (s) =>
+              s.availability_24h == null
+                ? "—"
+                : `${number(s.availability_24h)} %`,
           },
           {
             key: "satellites",

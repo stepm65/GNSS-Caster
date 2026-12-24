@@ -66,11 +66,53 @@ export const settings = {
   notify_station_up: setting(true),
   notify_station_down: setting(true),
   notify_station_error: setting(true),
+  notify_station_silent: setting(true),
+  silence_minutes: setting(10),
+  heartbeat_url: { value: "", is_secret: true, is_set: true },
+  heartbeat_requires_corrections: setting(false),
   notify_rover_connect: setting(false),
   notify_rover_disconnect: setting(false),
   notify_backup: setting(true),
   notify_service: setting(true),
 };
+// A day with a silent quarter of an hour and a stopped caster.
+function quality() {
+  const step = 300,
+    until = now,
+    since = Math.floor((now - 86400) / step) * step;
+  const points = Array.from({ length: 288 }, (_, i) => ({
+    ts: since + i * step,
+    availability: i >= 100 && i < 103 ? 0 : 100,
+    satellites: 27 + Math.round(4 * Math.sin(i / 22)),
+    hdop: 0.7 + 0.15 * Math.sin(i / 17),
+    offset_m: 0.9 + 0.5 * Math.sin(i / 31),
+    rovers: i > 200 ? 1 : 0,
+  })).filter((_, i) => i < 180 || i >= 186);
+  return {
+    hours: 24,
+    step,
+    since,
+    until,
+    availability: 98.94,
+    observed_seconds: 84600,
+    break_count: 2,
+    breaks: [
+      {
+        start: since + 180 * step,
+        end: since + 186 * step,
+        seconds: 1800,
+        kind: "caster",
+      },
+      {
+        start: since + 100 * step,
+        end: since + 103 * step,
+        seconds: 900,
+        kind: "station",
+      },
+    ],
+    points,
+  };
+}
 export function fixture(pathname) {
   const path = pathname.split("?")[0];
   const fixed = {
@@ -114,6 +156,7 @@ export function fixture(pathname) {
           last_frame_age_seconds: 0.6,
           frames_parsed: 58432,
           crc_failures: 0,
+          availability_24h: 98.6,
         },
       ],
     },
@@ -123,7 +166,7 @@ export function fixture(pathname) {
       system: {
         hostname: "caster.local",
         platform: "Linux",
-        version: "3.8.0",
+        version: "3.9.0",
       },
       resources: {
         cpu_percent: 12.8,
@@ -439,6 +482,14 @@ export function fixture(pathname) {
       config: { position_mode: "manual", manual_lat: station.manual_lat },
       diff_vs_current: {},
     },
+    "/api/system/heartbeat": {
+      configured: true,
+      last_success: now - 25,
+      last_attempt: now - 25,
+      error: "",
+      held: false,
+    },
+    "/api/base_stations/1/quality": quality(),
     "/api/base_stations/1/position_history": {
       max_offset_m: 0.014,
       mean_offset_m: 0.006,

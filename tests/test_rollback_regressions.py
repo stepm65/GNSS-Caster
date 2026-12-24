@@ -338,7 +338,7 @@ ufw() { if [ "$1" = status ]; then echo 'Status: active'; else return 1; fi; }
         self.assertIn('Automatic rollback failed', result.stderr)
 
     def test_repair_success_keeps_new_runtime_and_previous_enablement(self):
-        result = self.run_case('run_install_smoke_tests() { :; }\nmanage_secret_files() { :; }\nfinish_repair_transaction',
+        result = self.run_case('run_install_smoke_tests() { :; }\nmanage_secret_files() { :; }\nprune_old_snapshots() { :; }\nfinish_repair_transaction',
                                prefix='SCRIPT_MODE=repair')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.root / 'runtime/app').read_text(), 'new')
@@ -346,14 +346,14 @@ ufw() { if [ "$1" = status ]; then echo 'Status: active'; else return 1; fi; }
         self.assertTrue((self.root / 'gnss-caster.active').exists())
 
     def test_repair_success_preserves_inactive_service(self):
-        result = self.run_case('run_install_smoke_tests() { :; }\nmanage_secret_files() { :; }\nfinish_repair_transaction',
+        result = self.run_case('run_install_smoke_tests() { :; }\nmanage_secret_files() { :; }\nprune_old_snapshots() { :; }\nfinish_repair_transaction',
                                initially_active=False, prefix='SCRIPT_MODE=repair')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.root / 'gnss-caster.active').exists())
         self.assertEqual((self.root / 'runtime/app').read_text(), 'new')
 
     def test_repair_cleanup_failure_after_commit_does_not_roll_back(self):
-        result = self.run_case('run_install_smoke_tests() { :; }\nmanage_secret_files() { return 3; }\nfinish_repair_transaction',
+        result = self.run_case('run_install_smoke_tests() { :; }\nmanage_secret_files() { return 3; }\nprune_old_snapshots() { :; }\nfinish_repair_transaction',
                                prefix='SCRIPT_MODE=repair')
         self.assertEqual(result.returncode, 3, result.stderr)
         self.assertEqual((self.root / 'runtime/app').read_text(), 'new')

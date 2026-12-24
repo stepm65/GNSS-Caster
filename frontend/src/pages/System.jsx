@@ -1,4 +1,4 @@
-import { t } from "../i18n";
+import { t, serverMessage } from "../i18n";
 import Updates from "./Updates";
 import RestoreBackup from "./RestoreBackup";
 import React, { useContext, useEffect, useRef, useState } from "react";
@@ -113,6 +113,7 @@ const groups = [
         "station_up",
         "station_down",
         "station_error",
+        "station_silent",
         "rover_connect",
         "rover_disconnect",
         "backup",
@@ -124,6 +125,24 @@ const groups = [
             .replace(/\b\w/g, (c) => c.toUpperCase()),
         }),
       ),
+    ],
+  },
+  {
+    name: "Monitoring",
+    fields: [
+      field("silence_minutes", "number", {
+        label: "Report a silent station after (minutes)",
+        min: 2,
+        max: 1440,
+        help: "Sent to Telegram once, and again when corrections return.",
+      }),
+      field("heartbeat_url", "text", {
+        label: "Outside monitoring address",
+        wide: true,
+      }),
+      field("heartbeat_requires_corrections", "boolean", {
+        label: "Call it only while every station sends corrections",
+      }),
     ],
   },
   {
@@ -270,7 +289,82 @@ function SettingsForm({ group, settings, onSaved }) {
         <PrivilegedJob key={id} id={id} />
       ))}
       {group.name === "Notifications" && isAdmin && <NotificationDelivery />}
+      {group.name === "Monitoring" && <Heartbeat onChanged={onSaved} />}
     </Panel>
+  );
+}
+function Heartbeat({ onChanged }) {
+  const { isAdmin } = useContext(Session),
+    resource = useResource("/api/system/heartbeat", 15000),
+    action = useAction();
+  const data = resource.data;
+  const run = (path, body) =>
+    action.run(
+      () => api(path, { method: "POST", body }),
+      () => {
+        resource.refresh();
+        onChanged();
+      },
+    );
+  return (
+    <Box sx={{ mt: 4 }}>
+      <Typography variant="h6" component="h2">
+        {t("When the caster itself goes silent")}
+      </Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+        {t(
+          "Without power or Internet the caster cannot send a message about it. So it calls the outside address every minute, and that service warns you when the calls stop. Any service that watches for missing calls will do, for example Healthchecks or a Push monitor in Uptime Kuma. Allow at least 10 minutes there: updates stop the caster for a while.",
+        )}
+      </Typography>
+      <ResourceState resource={resource} />
+      <Notice value={action.notice} />
+      {data && !data.configured && (
+        <Alert severity="info">
+          {t("Not set up: nobody will notice a power or Internet failure.")}
+        </Alert>
+      )}
+      {data?.configured && (
+        <Alert
+          severity={
+            data.held || data.error
+              ? "warning"
+              : data.last_success
+                ? "success"
+                : "info"
+          }
+        >
+          {data.held
+            ? t("Calls are on hold: a station sends no corrections.")
+            : data.error
+              ? serverMessage(data.error)
+              : data.last_success
+                ? t("The last call was accepted: {0}", [
+                    date(data.last_success),
+                  ])
+                : t("Waiting for the first call.")}
+        </Alert>
+      )}
+      {isAdmin && data?.configured && (
+        <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
+          <Button
+            variant="outlined"
+            disabled={action.busy}
+            onClick={() => run("/api/system/heartbeat")}
+          >
+            {t("Call now")}
+          </Button>
+          <Button
+            color="error"
+            disabled={action.busy}
+            onClick={() =>
+              run("/api/system/settings/update", { heartbeat_url: "" })
+            }
+          >
+            {t("Turn off")}
+          </Button>
+        </Stack>
+      )}
+    </Box>
   );
 }
 function NotificationDelivery() {
@@ -426,7 +520,7 @@ function SystemSettings() {
           onSaved={settings.refresh}
         />
       )}
-      {tab === 4 && (
+      {tab === groups.length && (
         <Panel
           title={t("TLS certificates")}
           caption={t("HTTPS certificate information and renewal.")}
@@ -479,7 +573,7 @@ function SystemSettings() {
           )}
         </Panel>
       )}
-      {tab === 5 && (
+      {tab === groups.length + 1 && (
         <Panel
           title={t("Host power")}
           caption={t(
@@ -522,7 +616,7 @@ function SystemSettings() {
           )}
         </Panel>
       )}
-      {isAdmin && tab === 6 && <Updates />}
+      {isAdmin && tab === groups.length + 2 && <Updates />}
       {confirm && (
         <Confirm
           {...confirm}
