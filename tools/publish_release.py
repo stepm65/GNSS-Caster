@@ -22,6 +22,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ('gnss-caster-install.sh', 'SHA256SUMS')
+SIGNATURE = 'gnss-caster-install.sh.sigstore.json'
 NOTES = 'release-notes.md'
 TAG = re.compile(r'v(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})')
 
@@ -51,20 +52,37 @@ def find_release(repo, tag, gh):
     return found[0] if found else None
 
 
+def old_title(tag):
+    # Written by earlier versions of this script, so it may be replaced.
+    return f'GNSS Caster {tag[1:]}'
+
+
+def shorten_old_titles(repo, gh=run_gh):
+    """Give earlier releases the version alone too; titles authors chose stay."""
+    output = gh(['api', '--paginate', f'repos/{repo}/releases?per_page=100',
+                 '--jq', '.[] | {tag_name, name, draft}'])
+    for line in output.splitlines():
+        release = json.loads(line) if line.strip() else {}
+        tag = str(release.get('tag_name') or '')
+        if TAG.fullmatch(tag) and not release.get('draft') and release.get('name') == old_title(tag):
+            gh(['release', 'edit', tag, '--repo', repo, '--title', tag])
+
+
 def publish(tag, repo, root=ROOT, gh=run_gh, wait=time.sleep, attempts=6):
     if not TAG.fullmatch(tag):
         raise PublishError(f'Release tags must look like v1.2.3, got {tag!r}')
     files = [root / name for name in ASSETS]
+    signature = root / SIGNATURE
     notes = root / NOTES
-    for path in (*files, notes):
+    for path in (*files, signature, notes):
         if not path.is_file():
             raise PublishError(f'Missing {path.name}; run tools/prepare_release.py first')
     local = {path.name: sha256(path) for path in files}
-    title = f'GNSS Caster {tag[1:]}'
+    title = tag  # The version alone reads best in the release list.
 
     release = find_release(repo, tag, gh)
     if release is None:
-        gh(['release', 'create', tag, *map(str, files), '--repo', repo, '--verify-tag',
+        gh(['release', 'create', tag, *map(str, (*files, signature)), '--repo', repo, '--verify-tag',
             '--title', title, '--notes-file', str(notes)])
     else:
         draft = release.get('draft') is True
@@ -81,8 +99,14 @@ def publish(tag, repo, root=ROOT, gh=run_gh, wait=time.sleep, attempts=6):
                 raise PublishError(
                     f'Published release {tag} already has a different {path.name}. '
                     'Published files are never replaced: release the fix as a new version.')
+        # Each run signs anew, so signatures differ while the installer is the
+        # same (checked above). The first one stays.
+        if SIGNATURE not in existing:
+            gh(['release', 'upload', tag, str(signature), '--repo', repo])
+        elif draft:
+            gh(['release', 'upload', tag, str(signature), '--repo', repo, '--clobber'])
         edits = []
-        if not str(release.get('name') or '').strip():
+        if str(release.get('name') or '').strip() in ('', old_title(tag)):
             edits += ['--title', title]
         if not str(release.get('body') or '').strip():
             edits += ['--notes-file', str(notes)]
@@ -99,6 +123,7 @@ def publish(tag, repo, root=ROOT, gh=run_gh, wait=time.sleep, attempts=6):
         release = find_release(repo, tag, gh)
         digests = {item.get('name'): item.get('digest') for item in (release or {}).get('assets', [])}
         if (release and release.get('draft') is False and release.get('prerelease') is False
+                and SIGNATURE in digests
                 and all(digests.get(name) == 'sha256:' + value for name, value in local.items())):
             return release
         if attempt + 1 < attempts:
@@ -115,6 +140,11 @@ def main(argv):
         print(f'::error::{error}', file=sys.stderr)
         return 1
     print(f'Published {release.get("html_url", argv[1])}')
+    try:
+        shorten_old_titles(argv[2])
+    except (PublishError, ValueError) as error:
+        # Cosmetic: never fail a release that is already published.
+        print(f'::warning::Earlier release titles were not updated: {error}')
     return 0
 
 

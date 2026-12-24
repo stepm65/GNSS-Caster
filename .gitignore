@@ -33,4 +33,5 @@ frontend/playwright-report/
 
 # Generated release assets (created by the release workflow)
 /SHA256SUMS
+/gnss-caster-install.sh.sigstore.json
 /release-notes.md

@@ -43,6 +43,7 @@ test("overview keeps detailed diagnostics on a separate page", async ({
   await page
     .getByRole("main")
     .getByRole("link", { name: "Diagnostics", exact: true })
+    .first()
     .click();
   await expect(
     page.getByText("Database responds to a read query"),

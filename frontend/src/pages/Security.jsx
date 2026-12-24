@@ -189,6 +189,7 @@ function Account() {
           )}
         </Panel>
       </GridBox>
+      <Sessions />
       {setup && (
         <Dialog
           open
@@ -320,6 +321,112 @@ function Account() {
         />
       )}
     </>
+  );
+}
+const browser = (agent) => {
+  const text = String(agent || "");
+  const find = (rules) => rules.find(([pattern]) => pattern.test(text))?.[1];
+  const name = find([
+    [/Edg\//, "Edge"],
+    [/OPR\//, "Opera"],
+    [/YaBrowser\//, "Yandex"],
+    [/Firefox\//, "Firefox"],
+    [/Chrome\//, "Chrome"],
+    [/Safari\//, "Safari"],
+  ]);
+  const system = find([
+    [/iPhone/, "iPhone"],
+    [/iPad/, "iPad"],
+    [/Android/, "Android"],
+    [/Windows/, "Windows"],
+    [/Macintosh/, "macOS"],
+    [/Linux/, "Linux"],
+  ]);
+  return [name, system].filter(Boolean).join(" · ") || t("Unknown");
+};
+function Sessions() {
+  const { username, isAdmin } = useContext(Session),
+    resource = useResource("/api/user/sessions", 60000),
+    [confirm, setConfirm] = useState(null);
+  const rows = resource.data?.sessions || [];
+  return (
+    <Panel
+      title={t("Active sessions")}
+      caption={t("Signs out after {0} min without activity.", [
+        Math.round((resource.data?.timeout_seconds || 3600) / 60),
+      ])}
+      sx={{ mt: 2.5 }}
+      action={
+        rows.some((s) => !s.current && s.username === username) && (
+          <Button
+            variant="outlined"
+            size="small"
+            onClick={() =>
+              setConfirm({
+                title: t("End my other sessions?"),
+                body: { others: true },
+              })
+            }
+          >
+            {t("End my other sessions")}
+          </Button>
+        )
+      }
+    >
+      <ResourceState resource={resource} />
+      <DataTable
+        rows={rows}
+        empty={t("No active sessions")}
+        columns={[
+          ...(isAdmin ? [{ key: "username", label: t("Account") }] : []),
+          { key: "agent", label: t("Device"), render: (s) => browser(s.agent) },
+          { key: "ip", label: t("Address") },
+          {
+            key: "created",
+            label: t("Signed in"),
+            render: (s) => date(s.created),
+          },
+          {
+            key: "last_seen",
+            label: t("Last activity"),
+            render: (s) => date(s.last_seen),
+          },
+        ]}
+        actions={(s) =>
+          s.current ? (
+            <Status value="active" text={t("This session")} />
+          ) : (
+            <Button
+              size="small"
+              color="error"
+              onClick={() =>
+                setConfirm({
+                  title: t("End this session?"),
+                  body: { id: s.id },
+                })
+              }
+            >
+              {t("End session")}
+            </Button>
+          )
+        }
+      />
+      {confirm && (
+        <Confirm
+          title={confirm.title}
+          description={t("That device will have to sign in again.")}
+          onClose={() => setConfirm(null)}
+          onConfirm={async () => {
+            const result = await api("/api/user/sessions/revoke", {
+              method: "POST",
+              body: confirm.body,
+            });
+            resource.refresh();
+            return result;
+          }}
+        />
+      )}
+    </Panel>
   );
 }
 function Accounts() {

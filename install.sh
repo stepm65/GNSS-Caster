@@ -20,6 +20,7 @@ ASSET=gnss-caster-install.sh
 SUMS=SHA256SUMS
 INSTALLED_VERSION_FILE=/opt/gnss-caster/app/version.py
 INSTALLED_UNIT=/etc/systemd/system/gnss-caster.service
+INSTALLED_VERIFIER=/opt/gnss-caster/release-verify.py
 
 say(){ printf '\n[GNSS Caster] %s\n' "$*"; }
 die(){ printf '[GNSS Caster ERROR] %s\n' "$*" >&2; exit 1; }
@@ -83,6 +84,31 @@ version_older(){  # a b -> true when a < b
     [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n1)" == "$1" ]]
 }
 
+# The SHA256 sum lies next to the installer and could be replaced together with
+# it. The signature is issued to the release workflow of this repository.
+verify_signature(){  # installer tag
+    local tool="$INSTALLED_VERIFIER" status=0 output
+    if [[ "${GNSS_CASTER_ATTESTATION:-}" == skip ]]; then
+        say 'WARNING: the signature of the release is not checked (GNSS_CASTER_ATTESTATION=skip)'
+        return 0
+    fi
+    if version_older "${2#v}" 3.7.0; then
+        say "WARNING: releases before v3.7.0 have no signature; only the SHA256 sum of $2 was checked"
+        return 0
+    fi
+    for command in python3 openssl; do
+        command -v "$command" >/dev/null 2>&1 || die "$command is required to check the signature (apt install $command)"
+    done
+    if [[ ! -f "$tool" ]]; then
+        tool="$(dirname "$1")/release_verify.py"
+        fetch "https://raw.githubusercontent.com/$REPO/main/runtime/release_verify.py" "$tool" 60 ||
+            die 'Cannot download the program that checks the signature'
+    fi
+    output="$(python3 -I "$tool" "$1" "$2" --repo "$REPO" 2>&1)" || status=$?
+    ((status == 0)) || die "$output. Nothing was installed."
+    say "$output"
+}
+
 download_release(){  # tag dir -> verified dir/gnss-caster-install.sh
     local tag="$1" dir="$2" url version
     url="https://github.com/$REPO/releases/download/$tag"
@@ -96,6 +122,7 @@ download_release(){  # tag dir -> verified dir/gnss-caster-install.sh
     say "SHA256 verified: $(cut -c1-16 "$dir/$SUMS")…"
     version="$(installer_version "$dir/$ASSET")" || die 'The downloaded installer does not report its version'
     [[ "v$version" == "$tag" ]] || die "Release $tag contains installer version $version; refusing to install"
+    verify_signature "$dir/$ASSET" "$tag"
 }
 
 download_main(){  # dir -> dir/gnss-caster-install.sh from main, unverified

@@ -73,6 +73,7 @@ class PublishReleaseTests(unittest.TestCase):
         (self.root / 'gnss-caster-install.sh').write_bytes(b'#!/bin/bash\nCASTER_VERSION="3.5.0"\n')
         (self.root / 'SHA256SUMS').write_text('x  gnss-caster-install.sh\n')
         (self.root / 'release-notes.md').write_text('## 3.5.0\n')
+        (self.root / 'gnss-caster-install.sh.sigstore.json').write_text('{"run": 1}')
 
     def publish(self, gh, tag='v3.5.0'):
         return publisher.publish(tag, REPO, self.root, gh=gh, wait=lambda seconds: None, attempts=2)
@@ -81,8 +82,9 @@ class PublishReleaseTests(unittest.TestCase):
         gh = FakeGitHub()
         release = self.publish(gh)
         self.assertFalse(release['draft'])
-        self.assertEqual(release['name'], 'GNSS Caster 3.5.0')
-        self.assertEqual({item['name'] for item in release['assets']}, {'gnss-caster-install.sh', 'SHA256SUMS'})
+        self.assertEqual(release['name'], 'v3.5.0')
+        self.assertEqual({item['name'] for item in release['assets']}, {'gnss-caster-install.sh', 'SHA256SUMS',
+                          'gnss-caster-install.sh.sigstore.json'})
         create = gh.mutations()[0]
         self.assertEqual(create[:3], ['release', 'create', 'v3.5.0'])
         self.assertIn('--verify-tag', create)
@@ -93,7 +95,7 @@ class PublishReleaseTests(unittest.TestCase):
         release = self.publish(gh)
         self.assertEqual(release['name'], 'Field release')
         self.assertEqual(release['body'], 'Written by the author')
-        self.assertEqual(len(release['assets']), 2)
+        self.assertEqual(len(release['assets']), 3)
         self.assertFalse(any(call[1] == 'edit' for call in gh.mutations()))
 
     def test_draft_is_completed_and_published(self):
@@ -102,13 +104,15 @@ class PublishReleaseTests(unittest.TestCase):
         release = self.publish(gh)
         self.assertFalse(release['draft'])
         self.assertFalse(release['prerelease'])
-        self.assertEqual(release['name'], 'GNSS Caster 3.5.0')
+        self.assertEqual(release['name'], 'v3.5.0')
         self.assertIn('--clobber', next(call for call in gh.mutations() if call[1] == 'upload'))
 
     def test_rerun_for_the_same_commit_changes_nothing(self):
         gh = FakeGitHub()
         self.publish(gh)
         before = len(gh.mutations())
+        # The second run signs anew; the first signature stays.
+        (self.root / 'gnss-caster-install.sh.sigstore.json').write_text('{"run": 2}')
         self.publish(gh)
         self.assertEqual(len(gh.mutations()), before)
 
@@ -119,6 +123,18 @@ class PublishReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(publisher.PublishError, 'never replaced'):
             self.publish(gh)
         self.assertFalse(any('--clobber' in call for call in gh.mutations()))
+
+    def test_generated_titles_of_earlier_releases_become_the_version_alone(self):
+        calls = []
+        releases = [{'tag_name': 'v3.4.1', 'name': 'GNSS Caster 3.4.1', 'draft': False},
+                    {'tag_name': 'v3.4.0', 'name': 'Field release', 'draft': False},
+                    {'tag_name': 'v3.5.0', 'name': 'v3.5.0', 'draft': False}]
+
+        def gh(arguments):
+            calls.append(arguments)
+            return ''.join(json.dumps(item) + '\n' for item in releases) if arguments[0] == 'api' else ''
+        publisher.shorten_old_titles(REPO, gh=gh)
+        self.assertEqual(calls[1:], [['release', 'edit', 'v3.4.1', '--repo', REPO, '--title', 'v3.4.1']])
 
     def test_invalid_tag_and_missing_files_are_refused(self):
         for tag in ('3.5.0', 'v3.5', 'v3.5.0-rc1', 'v3.5.0;id', 'v03.5.0'):
@@ -150,6 +166,8 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertIn('uses: ./.github/workflows/checks.yml', text)
         self.assertIn('needs: checks', text)
         self.assertIn('tools/publish_release.py', text)
+        self.assertLess(text.index('attest-build-provenance'), text.index('runtime/release_verify.py'))
+        self.assertLess(text.index('runtime/release_verify.py'), text.index('tools/publish_release.py'))
         self.assertNotIn('--draft', text)
 
 
@@ -207,6 +225,18 @@ class BootstrapTests(unittest.TestCase):
         result = self.download('v3.5.0')
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('contains installer version 3.4.1', result.stderr)
+
+    def test_signature_is_required_from_3_7_and_old_releases_warn(self):
+        self.serve(version='3.6.0')
+        result = self.download('v3.6.0')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('no signature', result.stdout)
+        self.serve(version='3.7.0')
+        for body, code in (("raise SystemExit('forged')", 1), ("print('Signature verified')", 0)):
+            tool = self.temp / 'verify.py'; tool.write_text(body)
+            result = self.bash(f'INSTALLED_VERIFIER={tool}; download_release v3.7.0 {self.work}')
+            self.assertEqual(result.returncode, code, result.stderr)
+        self.assertIn('Signature verified', result.stdout)
 
     def test_version_helpers(self):
         result = self.bash('valid_tag v3.10.0 && ! valid_tag v3.5 && ! valid_tag "v3.5.0;id" && ! valid_tag v3.5.0-rc1 '

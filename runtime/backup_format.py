@@ -6,6 +6,7 @@ from Flask and bounded on Linux; hashes are integrity checks, not signatures.
 import argparse
 from contextlib import closing
 import hashlib
+import hmac
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -21,6 +22,13 @@ import time
 
 FORMAT = 'gnss-caster-backup'
 FORMAT_VERSION = 2
+# Encrypted archive: magic, 16-byte salt, HMAC-SHA256 (64 bytes in all), then the
+# output of `openssl enc`. Without this program it opens with
+#   tail -c +65 FILE | openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -out backup.tar.gz
+# The HMAC is checked first: a damaged or altered file is never decrypted.
+SEALED_MAGIC = b'GNSS-CASTER-ENC2'
+SEALED_HEADER = 64
+MAC_ITERATIONS = 200000
 DATA_CONTRACT = 1
 MIN_RESTORE = '3.4.1'
 SCHEMA_VERSION = 8
@@ -295,29 +303,95 @@ def freeze_archive(path, destination):
     return checksum.hexdigest()
 
 
+def check_passphrase(passphrase):
+    if not passphrase:
+        raise BackupError('Encrypted backup requires its passphrase for verification')
+    if '\n' in passphrase or '\r' in passphrase or len(passphrase.encode()) > 4096:
+        raise BackupError('Backup passphrase is invalid')
+
+
+def openssl_cipher(passphrase, source, output, decrypt=False):
+    return subprocess.run(['openssl', 'enc', '-d' if decrypt else '-e', '-aes-256-cbc', '-pbkdf2', '-iter', '200000',
+                           '-out', str(output), '-pass', 'fd:%d' % passphrase], stdin=source,
+                          capture_output=True, timeout=300, pass_fds=(passphrase,)).returncode
+
+
+def run_cipher(passphrase, source, output, decrypt=False):
+    reader, writer = os.pipe()
+    try:
+        os.write(writer, passphrase.encode() + b'\n')
+        os.close(writer); writer = -1
+        if openssl_cipher(reader, source, output, decrypt):
+            raise BackupError('Encrypted backup could not be decrypted with the supplied/current passphrase'
+                              if decrypt else 'Backup encryption failed')
+    finally:
+        os.close(reader)
+        if writer >= 0:
+            os.close(writer)
+
+
+def seal(passphrase, salt, source):
+    # A key of its own: the encryption key comes from another salt.
+    key = hashlib.pbkdf2_hmac('sha256', passphrase.encode(), b'gnss-caster-mac' + salt, MAC_ITERATIONS)
+    result = hmac.new(key, SEALED_MAGIC + salt, hashlib.sha256)
+    while block := source.read(65536):
+        result.update(block)
+    return result.digest()
+
+
+def encrypt_archive(path, destination, passphrase):
+    check_passphrase(passphrase)
+    destination = Path(destination)
+    with tempfile.TemporaryDirectory(prefix='.gnss-encrypt-', dir=destination.parent) as folder:
+        body, sealed = Path(folder) / 'body', Path(folder) / 'sealed'
+        with open(path, 'rb') as source:
+            run_cipher(passphrase, source, body)
+        salt = os.urandom(16)
+        with open(body, 'rb') as source:
+            mac = seal(passphrase, salt, source)
+        with open(body, 'rb') as source, open(sealed, 'xb') as output:
+            os.fchmod(output.fileno(), 0o600)
+            output.write(SEALED_MAGIC + salt + mac)
+            shutil.copyfileobj(source, output)
+            output.flush(); os.fsync(output.fileno())
+        os.replace(sealed, destination)
+
+
+def decrypt_archive(path, destination, passphrase):
+    """Return False for an archive made before 3.7: it opens, but nothing proves it was not altered."""
+    check_passphrase(passphrase)
+    with open(path, 'rb') as source:
+        header = source.read(SEALED_HEADER)
+        sealed = header.startswith(SEALED_MAGIC)
+        if sealed:
+            salt, mac = header[16:32], header[32:]
+            if len(mac) != 32 or not hmac.compare_digest(mac, seal(passphrase, salt, source)):
+                raise BackupError('Wrong passphrase, or the encrypted backup was damaged or altered')
+        elif not header.startswith(b'Salted__'):
+            raise BackupError('The file does not have a supported backup format')
+        # openssl reads the descriptor itself, so move the real file position.
+        os.lseek(source.fileno(), SEALED_HEADER if sealed else 0, os.SEEK_SET)
+        run_cipher(passphrase, source, destination, decrypt=True)
+    return sealed
+
+
 def preview_archive(path, target_database, app_version, passphrase=''):
     path = Path(path)
     with tempfile.TemporaryDirectory(prefix='gnss-backup-preview-') as folder:
         root = Path(folder)
         frozen = root / 'input.archive'
         checksum = freeze_archive(path, frozen)
-        archive = frozen
+        archive, sealed = frozen, True
         if str(path).endswith('.enc'):
-            if not passphrase:
-                raise BackupError('Encrypted backup requires its passphrase for verification')
-            if '\n' in passphrase or '\r' in passphrase or len(passphrase.encode()) > 4096:
-                raise BackupError('Backup passphrase is invalid')
             archive = root / 'decrypted.tar.gz'
-            result = subprocess.run(['openssl', 'enc', '-d', '-aes-256-cbc', '-pbkdf2', '-iter', '200000',
-                                     '-in', str(frozen), '-out', str(archive), '-pass', 'stdin'],
-                                    input=passphrase + '\n', capture_output=True, text=True, timeout=120)
-            if result.returncode:
-                raise BackupError('Encrypted backup could not be decrypted with the supplied/current passphrase')
+            sealed = decrypt_archive(frozen, archive, passphrase)
         safe_extract(archive, root / 'payload', 'backup')
         payload = next((root / 'payload').iterdir())
         safe_extract(payload / 'app.tar.gz', root / 'application', 'app')
         result = inspect_payload(payload, target_database, app_version)
         result['archive_sha256'] = checksum
+        if not sealed:
+            result['warnings'].append('Encrypted before 3.7: changes made to this file by others cannot be detected.')
         return result
 
 
@@ -327,7 +401,7 @@ def main():
         resource.setrlimit(resource.RLIMIT_AS, (384 * 1024 ** 2, 384 * 1024 ** 2))
         resource.setrlimit(resource.RLIMIT_CPU, (180, 190))
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('manifest', 'preview', 'validate', 'extract', 'freeze'))
+    parser.add_argument('action', choices=('manifest', 'preview', 'validate', 'extract', 'freeze', 'encrypt', 'decrypt'))
     parser.add_argument('path')
     parser.add_argument('target')
     parser.add_argument('version_file', nargs='?')
@@ -335,6 +409,11 @@ def main():
     try:
         if args.action == 'freeze':
             print(freeze_archive(args.path, args.target))
+            return
+        if args.action in ('encrypt', 'decrypt'):
+            secret = sys.stdin.read(4097)
+            action = encrypt_archive if args.action == 'encrypt' else decrypt_archive
+            action(args.path, args.target, secret)
             return
         if args.action == 'extract':
             safe_extract(args.path, args.target, args.version_file)

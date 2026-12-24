@@ -28,9 +28,13 @@ export function useResource(path, interval = 30000) {
       // A page opened in a background tab still needs its initial data,
       // especially resources with polling disabled (interval === 0).
       if (initial || !document.hidden) {
+        const background = !initial;
         initial = false;
         try {
-          const data = await api(path, { signal: controller.signal });
+          const data = await api(path, {
+            signal: controller.signal,
+            background,
+          });
           if (active)
             setState({
               data,
