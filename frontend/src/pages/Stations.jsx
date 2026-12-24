@@ -110,7 +110,7 @@ const connectionFields = [
     max: 60,
   },
 ];
-const positionFields = [
+export const positionFields = [
   {
     key: "operation_mode",
     options: ["base", "rover", "moving_base"],
@@ -211,7 +211,7 @@ const commandFields = [
     maxLength: 4000,
   },
 ];
-const defaults = {
+export const stationDefaults = {
   name: "",
   connection_type: "bluetooth",
   bt_mac: "",
@@ -246,9 +246,9 @@ export function stationPayload(value) {
   if (payload.connection_type !== "serial") delete payload.gnss_port;
   return payload;
 }
-function StationEditor({ station, onClose, onSaved }) {
+export function StationEditor({ station, onClose, onSaved }) {
   const [value, setValue] = useState({
-      ...defaults,
+      ...stationDefaults,
       ...station,
     }),
     [tab, setTab] = useState(0),
@@ -259,7 +259,7 @@ function StationEditor({ station, onClose, onSaved }) {
     !action.busy &&
       JSON.stringify(value) !==
         JSON.stringify({
-          ...defaults,
+          ...stationDefaults,
           ...station,
         }),
   );
@@ -284,8 +284,8 @@ function StationEditor({ station, onClose, onSaved }) {
                   body: stationPayload(value),
                 },
               ),
-            () => {
-              onSaved();
+            (result) => {
+              onSaved(result);
               onClose();
             },
           );
@@ -445,7 +445,7 @@ function Code({ children }) {
     </Box>
   );
 }
-function Scanner({ onAdd, onUpdated }) {
+export function Scanner({ onAdd, onUpdated }) {
   const action = useAction(),
     [devices, setDevices] = useState(null),
     [confirm, setConfirm] = useState(null);
@@ -525,7 +525,7 @@ function Scanner({ onAdd, onUpdated }) {
                   size="small"
                   onClick={() =>
                     onAdd({
-                      ...defaults,
+                      ...stationDefaults,
                       name: d.name || "",
                       bt_mac: d.mac,
                     })
@@ -634,13 +634,14 @@ function StationList() {
         action={
           canEdit && (
             <Stack direction="row" spacing={1}>
+              <Button href="/setup">{t("Setup wizard")}</Button>
               <Button variant="outlined" onClick={() => setScanning(!scanning)}>
                 {t("Bluetooth devices")}
               </Button>
               <Button
                 variant="contained"
                 startIcon={<Add />}
-                onClick={() => setEditor(defaults)}
+                onClick={() => setEditor(stationDefaults)}
               >
                 {t("Add station")}
               </Button>

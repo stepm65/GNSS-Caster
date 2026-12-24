@@ -86,6 +86,23 @@ export function buildTheme({ mode, fonts, language }) {
           styleOverrides: {
             // Native controls (date picker, scrollbars) follow the theme.
             html: { colorScheme: mode },
+            // Printing an access card must leave the cabinet out of the page.
+            "@media print": {
+              "body:has(.print-me) > *:not(.print-me)": {
+                display: "none !important",
+              },
+              ".print-me .MuiDialog-container, .print-me .MuiPaper-root": {
+                display: "block !important",
+                height: "auto !important",
+                maxHeight: "none !important",
+                boxShadow: "none !important",
+                backgroundColor: "#fff !important",
+              },
+              ".print-me *": { color: "#000 !important" },
+              ".print-me .MuiBackdrop-root, .print-me .no-print.no-print": {
+                display: "none !important",
+              },
+            },
             "pre, code, kbd, samp, .gnss-mono.gnss-mono": {
               fontFamily: fontStack("mono", fonts.mono),
               fontVariantLigatures: "none",

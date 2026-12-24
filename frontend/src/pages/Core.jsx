@@ -9,6 +9,8 @@ import {
   LinearProgress,
   Stack,
   Switch,
+  Tab,
+  Tabs,
   TextField,
   MenuItem,
   Typography,
@@ -35,6 +37,9 @@ import {
   label,
   number,
 } from "../components";
+import { AccessCard } from "../access";
+import { strongPassword } from "../password";
+import { RoverHistory } from "./RoverHistory";
 export function Diagnostics() {
   const health = useResource("/api/diagnostics"),
     host = useResource("/api/status"),
@@ -249,6 +254,8 @@ export function Rovers() {
   const { canEdit } = useContext(Session),
     resource = useResource("/api/rovers"),
     mounts = useResource("/api/mountpoints");
+  const [tab, setTab] = useState(0),
+    [card, setCard] = useState(null);
   const schema = [
     {
       key: "username",
@@ -258,6 +265,7 @@ export function Rovers() {
       key: "password",
       type: "password",
       required: false,
+      generate: strongPassword,
       help: t(
         "Required for new rovers. Leave blank when editing to keep the password.",
       ),
@@ -299,67 +307,114 @@ export function Rovers() {
       ? new Date(r.expires * 1000).toISOString().slice(0, 10)
       : "",
   }));
+  const prepare = (r) => ({
+    username: r.username,
+    password: r.password || "",
+    email: r.email || "",
+    max_conn: r.max_conn,
+    is_active: r.is_active,
+    mountpoints: (r.mountpoints_text || "")
+      .split(",")
+      .map((v) => v.trim())
+      .filter(Boolean),
+    expires: r.expires_date
+      ? Math.floor(new Date(`${r.expires_date}T23:59:59`).getTime() / 1000)
+      : 0,
+  });
+  const tabs = (
+    <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 3 }}>
+      <Tab label={t("Access")} />
+      <Tab label={t("Session history")} />
+    </Tabs>
+  );
+  if (tab === 1)
+    return (
+      <>
+        <PageTitle
+          title={t("Rovers")}
+          description={t(
+            "Who worked, when, for how long and with what breaks.",
+          )}
+        />
+        {tabs}
+        <RoverHistory rovers={resource.data || []} />
+      </>
+    );
   return (
-    <CrudPage
-      title={t("Rovers")}
-      description={t("Field accounts and access to correction streams.")}
-      resource={{
-        ...resource,
-        data,
-      }}
-      schema={schema}
-      defaults={{
-        max_conn: 1,
-        is_active: true,
-      }}
-      base="/api/rovers"
-      canEdit={canEdit}
-      prepare={(r) => ({
-        username: r.username,
-        password: r.password || "",
-        email: r.email || "",
-        max_conn: r.max_conn,
-        is_active: r.is_active,
-        mountpoints: (r.mountpoints_text || "")
-          .split(",")
-          .map((v) => v.trim())
-          .filter(Boolean),
-        expires: r.expires_date
-          ? Math.floor(new Date(`${r.expires_date}T23:59:59`).getTime() / 1000)
-          : 0,
-      })}
-      columns={[
-        {
-          key: "username",
-          label: t("Rover"),
-        },
-        {
-          key: "is_active",
-          label: t("Access"),
-          render: (r) => (
-            <Status value={r.is_active ? "enabled" : "disabled"} />
-          ),
-        },
-        {
-          key: "active_conn",
-          label: t("Connections"),
-          render: (r) => `${r.active_conn} / ${r.max_conn}`,
-        },
-        {
-          key: "mountpoints_text",
-          label: t("Mountpoints"),
-          render: (r) => r.mountpoints_text || "All",
-        },
-        {
-          key: "expires",
-          render: (r) => (r.expires ? date(r.expires) : t("No expiry")),
-        },
-        {
-          key: "last_connection",
-          render: (r) => date(r.last_connection),
-        },
-      ]}
-    />
+    <>
+      {card && <AccessCard rover={card} onClose={() => setCard(null)} />}
+      <CrudPage
+        title={t("Rovers")}
+        description={t("Field accounts and access to correction streams.")}
+        extra={tabs}
+        rowActions={(r) => (
+          <Button
+            size="small"
+            onClick={() =>
+              setCard({
+                id: r.id,
+                username: r.username,
+                mountpoints: r.mountpoints,
+              })
+            }
+          >
+            {t("QR code")}
+          </Button>
+        )}
+        customSave={async (value) => {
+          const body = prepare(value);
+          const result = await api(
+            `/api/rovers/${value.id ? value.id + "/update" : "create"}`,
+            { method: value.id ? "PUT" : "POST", body },
+          );
+          // The only moment when the password is known.
+          if (body.password) setCard({ ...body, id: value.id || result.id });
+          return result;
+        }}
+        resource={{
+          ...resource,
+          data,
+        }}
+        schema={schema}
+        defaults={{
+          max_conn: 1,
+          is_active: true,
+        }}
+        base="/api/rovers"
+        canEdit={canEdit}
+        columns={[
+          {
+            key: "username",
+            label: t("Rover"),
+          },
+          {
+            key: "is_active",
+            label: t("Access"),
+            render: (r) => (
+              <Status value={r.is_active ? "enabled" : "disabled"} />
+            ),
+          },
+          {
+            key: "active_conn",
+            label: t("Connections"),
+            render: (r) => `${r.active_conn} / ${r.max_conn}`,
+          },
+          {
+            key: "mountpoints_text",
+            label: t("Mountpoints"),
+            render: (r) => r.mountpoints_text || "All",
+          },
+          {
+            key: "expires",
+            render: (r) => (r.expires ? date(r.expires) : t("No expiry")),
+          },
+          {
+            key: "last_connection",
+            render: (r) => date(r.last_connection),
+          },
+        ]}
+      />
+    </>
   );
 }
 export function Mountpoints() {

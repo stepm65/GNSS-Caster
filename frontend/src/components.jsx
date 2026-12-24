@@ -220,6 +220,7 @@ export function Metric({ label: name, value, caption, icon }) {
       </Stack>
       <Typography
         variant="h3"
+        component="div"
         sx={{
           my: 1,
           fontFamily: (theme) => theme.typography.fontFamilyMono,
@@ -422,6 +423,21 @@ export function Fields({ schema, value, onChange, disabled }) {
                     step: f.type === "number" ? "any" : undefined,
                     maxLength: f.maxLength,
                   },
+                  input: f.generate
+                    ? {
+                        endAdornment: (
+                          <Button
+                            size="small"
+                            sx={{ flexShrink: 0 }}
+                            onClick={() =>
+                              onChange({ ...value, [f.key]: f.generate() })
+                            }
+                          >
+                            {t("Generate")}
+                          </Button>
+                        ),
+                      }
+                    : undefined,
                 }}
               >
                 {f.options?.map((option) => (
@@ -624,6 +640,7 @@ export function CrudPage({
   extra,
   prepare = (value) => value,
   customSave,
+  rowActions,
 }) {
   const [editing, setEditing] = useState(null),
     [deleting, setDeleting] = useState(null),
@@ -683,6 +700,7 @@ export function CrudPage({
             canEdit
               ? (row) => (
                   <>
+                    {rowActions?.(row)}
                     <Button
                       size="small"
                       onClick={() =>
