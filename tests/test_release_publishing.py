@@ -171,6 +171,28 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertNotIn('--draft', text)
 
 
+class AutoReleaseTests(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location('next_release', ROOT / 'tools/next_release.py')
+        self.module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.module)
+
+    def test_only_a_higher_version_is_released(self):
+        tags = ['v3.7.0', 'v3.10.0', 'v3.9.0', 'dev']
+        self.assertEqual(self.module.decide('3.11.0', tags), 'v3.11.0')
+        for version in ('3.10.0', '3.9.1', '3.7.0'):
+            self.assertEqual(self.module.decide(version, tags), '')
+        self.assertEqual(self.module.decide('3.10.0', tags, ['v3.10.0']), 'v3.10.0')
+
+    def test_tag_is_made_only_after_the_checks_and_release_runs_on_it(self):
+        text = (ROOT / '.github/workflows/auto-release.yml').read_text(encoding='utf-8')
+        self.assertIn('branches: [main]', text)
+        self.assertNotIn('pull_request', text)
+        self.assertIn('needs: [decide, checks]', text)
+        self.assertIn('gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"', text)
+        self.assertIn('workflow_dispatch:', (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8'))
+
+
 @unittest.skipUnless(BASH and os.name == 'posix', 'bootstrap tests need bash')
 class BootstrapTests(unittest.TestCase):
     def setUp(self):

@@ -4,6 +4,7 @@ name: Release
 # these files. Two ways to start it, both end with the same published release:
 #   - push a tag:      git tag v3.5.0 && git push origin v3.5.0
 #   - on github.com:   Releases -> Draft a new release -> create tag v3.5.0 -> Publish
+# Normally auto-release.yml does it after a merge that raises the version.
 # The tag must point to a commit on main whose installer, frontend/package.json
 # and CHANGES.md all name the same version; all checks run again before publishing.
 
@@ -13,6 +14,8 @@ on:
       - 'v[0-9]+.[0-9]+.[0-9]+'
   release:
     types: [published]
+  # Started by auto-release.yml, on the tag it has just made.
+  workflow_dispatch:
 
 permissions:
   contents: read
