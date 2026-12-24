@@ -123,7 +123,7 @@ export function fixture(pathname) {
       system: {
         hostname: "caster.local",
         platform: "Linux",
-        version: "3.6.0",
+        version: "3.7.0",
       },
       resources: {
         cpu_percent: 12.8,
@@ -289,6 +289,29 @@ export function fixture(pathname) {
         mounted: true,
       },
       warnings: [],
+    },
+    "/api/user/sessions": {
+      timeout_seconds: 3600,
+      sessions: [
+        {
+          id: "a".repeat(64),
+          username: "admin",
+          created: now - 5400,
+          last_seen: now - 20,
+          ip: "10.8.0.2",
+          agent: "Mozilla/5.0 (Windows NT 10.0) Chrome/142.0 Safari/537.36",
+          current: true,
+        },
+        {
+          id: "b".repeat(64),
+          username: "admin",
+          created: now - 9000,
+          last_seen: now - 1500,
+          ip: "192.168.1.40",
+          agent: "Mozilla/5.0 (iPhone) Version/19.0 Safari/604.1",
+          current: false,
+        },
+      ],
     },
     "/api/system/readiness": {
       ready: true,

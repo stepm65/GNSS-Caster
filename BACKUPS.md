@@ -27,6 +27,16 @@ Older archives without JSON remain inspectable through `manifest.txt`. Database 
 
 The local root-only full-restore command retains the older checksum policy and can replace application code. It is not exposed through the maintenance socket and does not receive the web data-compatibility guarantee. It requires independent administrator judgment about the archive and installed version.
 
+## Encryption
+
+Since 3.7.0 an encrypted archive starts with a 64-byte header (`GNSS-CASTER-ENC2`, salt, HMAC-SHA256) followed by AES-256-CBC data. The HMAC is checked before anything is decrypted, so a damaged or altered file is refused. Archives made earlier still open; the preview says that changes to them cannot be detected. Versions before 3.7.0 cannot open the new archives. To open one without GNSS Caster:
+
+```sh
+tail -c +65 backup_….tar.gz.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -out backup.tar.gz
+```
+
+This command does not check the HMAC.
+
 ## Validation and limits
 
 The server inspects a private frozen copy in a separate process. Archive extraction accepts only regular files/directories, fixed backup components and one root; it rejects links, traversal, duplicate paths, sparse files and files used as directories. Archived Python is treated as bytes. SQLite is read-only with trusted schema disabled. Configuration and metadata sizes are bounded.

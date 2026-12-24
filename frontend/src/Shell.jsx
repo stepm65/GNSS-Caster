@@ -146,13 +146,21 @@ function Group({ title, count, children }) {
     </Box>
   );
 }
+const SIDEBAR_STATIONS = 6;
+const rank = (station, path) =>
+  path === `/base_stations/${station.id}` ? 0 : station.rtcm === "ok" ? 2 : 1;
 function StationLinks({ path }) {
   const health = useResource("/api/diagnostics", 15000);
   const rows = health.data?.stations || [];
   if (!rows.length) return null;
+  // A long list would push the menu off the screen: the open station and those
+  // that need attention come first, the rest are one click away.
+  const shown = [...rows]
+    .sort((a, b) => rank(a, path) - rank(b, path))
+    .slice(0, SIDEBAR_STATIONS);
   return (
     <Group title={t("Base stations")} count={rows.length}>
-      {rows.map((s) => {
+      {shown.map((s) => {
         const active = path === `/base_stations/${s.id}`;
         const tone = health.error
           ? "text.disabled"
@@ -199,6 +207,11 @@ function StationLinks({ path }) {
           </Box>
         );
       })}
+      {rows.length > shown.length && (
+        <Box component="a" href="/base_stations" sx={itemSx(false)}>
+          {t("All stations ({0})", [rows.length])}
+        </Box>
+      )}
     </Group>
   );
 }

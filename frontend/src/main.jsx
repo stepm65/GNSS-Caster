@@ -211,6 +211,16 @@ function App() {
                     )}
                   </Alert>
                 )}
+                {boot.role === "admin" && !window.isSecureContext && (
+                  <Alert severity="warning" sx={{ mb: 3 }}>
+                    {t(
+                      "This connection is not encrypted: passwords can be read on the network. Turn on HTTPS or open the cabinet through a VPN.",
+                    )}{" "}
+                    <Button size="small" href="/system_configuration">
+                      {t("Certificates")}
+                    </Button>
+                  </Alert>
+                )}
                 {boot.mustChangePassword && (
                   <Alert
                     severity="warning"

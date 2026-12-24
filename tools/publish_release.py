@@ -22,6 +22,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ('gnss-caster-install.sh', 'SHA256SUMS')
+SIGNATURE = 'gnss-caster-install.sh.sigstore.json'
 NOTES = 'release-notes.md'
 TAG = re.compile(r'v(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})')
 
@@ -71,8 +72,9 @@ def publish(tag, repo, root=ROOT, gh=run_gh, wait=time.sleep, attempts=6):
     if not TAG.fullmatch(tag):
         raise PublishError(f'Release tags must look like v1.2.3, got {tag!r}')
     files = [root / name for name in ASSETS]
+    signature = root / SIGNATURE
     notes = root / NOTES
-    for path in (*files, notes):
+    for path in (*files, signature, notes):
         if not path.is_file():
             raise PublishError(f'Missing {path.name}; run tools/prepare_release.py first')
     local = {path.name: sha256(path) for path in files}
@@ -80,7 +82,7 @@ def publish(tag, repo, root=ROOT, gh=run_gh, wait=time.sleep, attempts=6):
 
     release = find_release(repo, tag, gh)
     if release is None:
-        gh(['release', 'create', tag, *map(str, files), '--repo', repo, '--verify-tag',
+        gh(['release', 'create', tag, *map(str, (*files, signature)), '--repo', repo, '--verify-tag',
             '--title', title, '--notes-file', str(notes)])
     else:
         draft = release.get('draft') is True
@@ -97,6 +99,12 @@ def publish(tag, repo, root=ROOT, gh=run_gh, wait=time.sleep, attempts=6):
                 raise PublishError(
                     f'Published release {tag} already has a different {path.name}. '
                     'Published files are never replaced: release the fix as a new version.')
+        # Each run signs anew, so signatures differ while the installer is the
+        # same (checked above). The first one stays.
+        if SIGNATURE not in existing:
+            gh(['release', 'upload', tag, str(signature), '--repo', repo])
+        elif draft:
+            gh(['release', 'upload', tag, str(signature), '--repo', repo, '--clobber'])
         edits = []
         if str(release.get('name') or '').strip() in ('', old_title(tag)):
             edits += ['--title', title]
@@ -115,6 +123,7 @@ def publish(tag, repo, root=ROOT, gh=run_gh, wait=time.sleep, attempts=6):
         release = find_release(repo, tag, gh)
         digests = {item.get('name'): item.get('digest') for item in (release or {}).get('assets', [])}
         if (release and release.get('draft') is False and release.get('prerelease') is False
+                and SIGNATURE in digests
                 and all(digests.get(name) == 'sha256:' + value for name, value in local.items())):
             return release
         if attempt + 1 < attempts:

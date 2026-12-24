@@ -4,6 +4,8 @@
 - Keep subsequent development in Git branches and pull requests. Preserve unrelated local changes and never force-push shared history.
 - The current source of the backend and Linux scripts is the embedded code in `gnss-caster-install.sh`. Web source lives in `frontend/`; build it and run `tools/embed_frontend.py` whenever it changes.
 - The release updater is maintained in `runtime/release_update.py`; run `tools/embed_release_updater.py` after changing it. Do not edit its generated installer block directly.
+- `runtime/release_verify.py` checks release signatures on stations and is embedded by the same tool. It is shared with amneziawg31-installer; update both when Sigstore changes its keys.
+- Automatic page refreshes must go through `useResource`, which marks them so that they do not keep a session alive.
 - The root-only recovery journal is maintained in `runtime/recovery.py`; run `tools/embed_recovery.py` after changing it. Keep its generated installer block consistent.
 - The maintenance broker and client are maintained in `runtime/maintenance_broker.py` and `runtime/maintenance_client.py`; run `tools/embed_maintenance.py` after changing them or their generated units.
 - Backup format and compatibility checks are maintained in `runtime/backup_format.py`; run `tools/embed_backup_format.py` after changing it.

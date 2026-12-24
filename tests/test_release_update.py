@@ -167,7 +167,9 @@ class ReleaseWorkerTests(unittest.TestCase):
             self.assertEqual(updater.start('v3.4.0', DIGEST)['status'], 'queued')
             self.assertEqual(len([c for c in run.call_args_list if c.args[0][0].endswith('systemd-run')]), 1)
 
-    def run_worker(self, *, exit_code=0, output='', fetch_error=None, connected=0):
+    base = Path('/opt/gnss-caster')
+
+    def run_worker(self, *, signature=0, exit_code=0, output='', fetch_error=None, connected=0):
         def execute(args, **kwargs):
             if args[0] == '/bin/bash' and args[-1] == '--repair':
                 kwargs['stdout'].write(output)
@@ -175,11 +177,14 @@ class ReleaseWorkerTests(unittest.TestCase):
                 if not exit_code:
                     updater.current_version.return_value = '3.4.0'
                 return NS(returncode=exit_code)
+            if 'release-verify.py' in str(args[2:3]):
+                return NS(returncode=signature)
             return NS(returncode=0)
         with patch.object(updater, 'read_json', return_value=copy.deepcopy(self.state)), \
              patch.object(updater, 'lock', return_value=contextlib.nullcontext(8)), \
              patch.object(updater.os, 'dup2'), \
-             patch.object(updater, 'fetch', side_effect=fetch_error or [json.dumps(release()).encode(), CONTENT]), \
+             patch.object(updater, 'fetch', side_effect=fetch_error or [json.dumps(release()).encode(), CONTENT, b'{}']), \
+             patch.object(updater, 'BASE', self.base), \
              patch.object(updater, 'active_rovers', return_value=connected), \
              patch.object(updater, 'run', side_effect=execute), \
              patch.object(updater, 'run_installation', side_effect=execute) as run:
@@ -192,6 +197,12 @@ class ReleaseWorkerTests(unittest.TestCase):
         self.assertEqual(result['snapshot'], '/var/backups/gnss-caster/rollback-test')
         self.assertEqual(run.call_args.kwargs['pass_fds'], (8,))
         self.assertIn('--repair', run.call_args.args[0])
+
+    def test_installer_with_a_bad_signature_never_runs(self):
+        result, run = self.run_worker(signature=1)
+        self.assertEqual(result['status'], 'failed')
+        self.assertIn('signature', result['message'])
+        run.assert_not_called()
 
     def test_failure_never_claims_unconfirmed_rollback(self):
         for output, expected in [('', 'failed'), ('Rollback completed; previous service state restored.', 'rolled_back')]:

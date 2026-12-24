@@ -13,7 +13,7 @@ export function csrfToken() {
 
 export async function api(
   path,
-  { method = "GET", body, signal, timeout = 20000 } = {},
+  { method = "GET", body, signal, timeout = 20000, background = false } = {},
 ) {
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -28,6 +28,8 @@ export async function api(
       signal: controller.signal,
       headers: {
         Accept: "application/json",
+        // Automatic refresh must not count as a person using the cabinet.
+        ...(background ? { "X-Background-Refresh": "1" } : {}),
         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
         ...(method !== "GET" ? { "X-CSRF-Token": csrfToken() } : {}),
       },

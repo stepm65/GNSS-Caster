@@ -1,5 +1,5 @@
 import React from "react";
-import { Box, Button, Stack, Typography } from "@mui/material";
+import { Alert, Box, Button, Stack, Typography } from "@mui/material";
 import CellTower from "@mui/icons-material/CellTower";
 import Refresh from "@mui/icons-material/Refresh";
 import ChevronRight from "@mui/icons-material/ChevronRight";
@@ -277,11 +277,102 @@ function uptime(seconds) {
     ? t("{0}d {1}h", [days, hours])
     : t("{0}h {1}m", [hours, minutes]);
 }
+// Beyond this many stations cards are replaced by one compact table.
+const CARD_LIMIT = 4;
+function StationTable({ stations, live, error }) {
+  const rows = [...stations].sort(
+    (a, b) => (a.rtcm === "ok") - (b.rtcm === "ok"),
+  );
+  return (
+    <Panel sx={{ gridColumn: "1 / -1" }}>
+      <DataTable
+        rows={rows}
+        columns={[
+          {
+            key: "name",
+            label: t("Station"),
+            render: (s) => (
+              <Button href={`/base_stations/${s.id}`} sx={{ px: 0 }}>
+                {s.name}
+              </Button>
+            ),
+          },
+          {
+            key: "rtcm",
+            label: t("Corrections"),
+            render: (s) => (
+              <Status
+                value={error ? "unknown" : s.rtcm}
+                text={!error && s.rtcm === "ok" ? t("Streaming") : undefined}
+              />
+            ),
+          },
+          {
+            key: "age",
+            label: t("RTCM age"),
+            render: (s) =>
+              s.last_frame_age_seconds == null || error
+                ? "—"
+                : t("{0} s", [number(s.last_frame_age_seconds)]),
+          },
+          {
+            key: "satellites",
+            label: t("Satellites"),
+            render: (s) => live[s.id]?.telemetry?.satellites_used ?? "—",
+          },
+          {
+            key: "rovers",
+            label: t("Rovers"),
+            render: (s) => number(live[s.id]?.rover_clients),
+          },
+        ]}
+      />
+    </Panel>
+  );
+}
+function ReadyBanner({ resource }) {
+  const data = resource.data;
+  if (!data || resource.error) return <ResourceState resource={resource} />;
+  const stations = data.stations || [],
+    waiting = stations.filter((s) => !s.ready);
+  if (!stations.length) return null;
+  return (
+    <Alert
+      severity={waiting.length ? "warning" : "success"}
+      sx={{ mb: 2.5 }}
+      action={
+        <Button size="small" href="/diagnostics">
+          {t("Diagnostics")}
+        </Button>
+      }
+    >
+      <Typography fontWeight={650}>
+        {waiting.length
+          ? t("Ready for field work: {0} of {1} stations", [
+              stations.length - waiting.length,
+              stations.length,
+            ])
+          : t("Ready for field work")}
+      </Typography>
+      {waiting.slice(0, 5).map((s) => (
+        <Typography key={s.id} variant="body2">
+          {s.name}: {(s.issues || []).map(serverMessage).join(" · ")}
+        </Typography>
+      ))}
+      {waiting.length > 5 && (
+        <Typography variant="body2">
+          {t("And {0} more", [waiting.length - 5])}
+        </Typography>
+      )}
+    </Alert>
+  );
+}
 export function Dashboard() {
   const health = useResource("/api/diagnostics", 15000),
     system = useResource("/api/status"),
     bt = useResource("/api/bluetooth/status", 15000),
-    ntrip = useResource("/api/ntrip/status", 15000);
+    ntrip = useResource("/api/ntrip/status", 15000),
+    ready = useResource("/api/system/readiness", 30000);
   const stations = health.data?.stations || [],
     res = system.data?.resources || {},
     db = system.data?.database || {};
@@ -289,7 +380,7 @@ export function Dashboard() {
     (bt.data?.stations || []).map((s) => [s.id, s]),
   );
   const good = stations.filter((s) => s.rtcm === "ok").length;
-  const all = [health, system, bt, ntrip];
+  const all = [health, system, bt, ntrip, ready];
   return (
     <>
       <PageTitle
@@ -311,6 +402,7 @@ export function Dashboard() {
       <ResourceState resource={health} />
       <ResourceState resource={system} />
       <ResourceState resource={ntrip} />
+      <ReadyBanner resource={ready} />
       <Box
         sx={(th) => ({
           display: "grid",
@@ -376,14 +468,22 @@ export function Dashboard() {
             },
           }}
         >
-          {stations.map((s) => (
-            <StationCard
-              key={s.id}
-              station={s}
-              live={live[s.id]}
+          {stations.length > CARD_LIMIT ? (
+            <StationTable
+              stations={stations}
+              live={live}
               error={health.error}
             />
-          ))}
+          ) : (
+            stations.map((s) => (
+              <StationCard
+                key={s.id}
+                station={s}
+                live={live[s.id]}
+                error={health.error}
+              />
+            ))
+          )}
           {!stations.length && health.data && !health.error && (
             <Panel>
               <Empty title={t("No base stations configured")} />

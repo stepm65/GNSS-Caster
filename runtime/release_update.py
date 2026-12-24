@@ -1,7 +1,7 @@
 """Root-owned stable-release updater; stdlib only, no application imports.
 
 The trust boundary is HTTPS GitHub Releases in the fixed owner/repository. An
-asset digest verifies integrity, not an independent publisher signature.
+asset digest verifies integrity; release_verify.py checks who built the file.
 """
 import contextlib
 import hashlib
@@ -28,6 +28,7 @@ STORE = Path('/var/lib/gnss-caster-updates')
 UNIT = 'gnss-caster-release-update.service'
 MAX_ASSET = 20 * 1024 * 1024
 MAX_JSON = 1024 * 1024
+SIGNATURE = 'gnss-caster-install.sh.sigstore.json'
 BUSY = {'queued', 'checking', 'downloading', 'installing'}
 STAGE_TIMEOUTS = {'snapshot': 600, 'dependencies': 1800, 'configuration': 900,
                   'migration': 600, 'health': 300, 'rollback': 900}
@@ -449,6 +450,25 @@ def run_installation(arguments, *, stdout, pass_fds, state):
                 signal.signal(sig, handler)
 
 
+def verify_signature(path, tag):
+    """Refuse an installer that the release workflow of this repository did not build.
+
+    The checksum comes from the same place as the file. The signature does not:
+    it is issued to the workflow and recorded in a public log.
+    """
+    try:
+        bundle = fetch(f'https://github.com/{REPO}/releases/download/{tag}/{SIGNATURE}', MAX_JSON)
+    except UpdateError as error:
+        raise UpdateError('The signature of the release could not be downloaded; nothing was installed') from error
+    target = STORE / 'installer.sigstore.json'
+    target.write_bytes(bundle)
+    os.chmod(target, 0o600)
+    result = run(['/usr/bin/python3', '-I', str(BASE / 'release-verify.py'), str(path), tag,
+                  '--bundle', str(target), '--repo', REPO], capture_output=True, text=True, timeout=120)
+    if result.returncode:
+        raise UpdateError('The signature of the release is missing or wrong; nothing was installed')
+
+
 def worker(tag, digest):
     state = read_json('state.json')
     if not state or state.get('tag') != tag or state.get('sha256') != digest or state['status'] != 'queued':
@@ -470,6 +490,7 @@ def worker(tag, digest):
             preflight_space()
             stage('downloading', 'Downloading and verifying installer')
             path = install_asset(candidate, fetch(candidate['download_url'], MAX_ASSET))
+            verify_signature(path, tag)
             syntax = run(['/bin/bash', '-n', str(path)], capture_output=True, timeout=15)
             if syntax.returncode:
                 raise UpdateError('Release installer syntax check failed')
