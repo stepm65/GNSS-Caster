@@ -1,3 +1,8 @@
+import { Brand, ThemeButton, barSx } from "../Shell";
+import LockOutlined from "@mui/icons-material/LockOutlined";
+import CellTower from "@mui/icons-material/CellTower";
+import RouteIcon from "@mui/icons-material/Route";
+import BackupOutlined from "@mui/icons-material/BackupOutlined";
 import { t } from "../i18n";
 import { LanguagePicker } from "../LanguagePicker";
 import React, { useState } from "react";
@@ -12,57 +17,47 @@ import {
 } from "@mui/material";
 import SatelliteAlt from "@mui/icons-material/SatelliteAlt";
 import { csrfToken } from "../api";
-export default function Login({ boot }) {
+export default function Login({ boot, mode, toggle }) {
   const twoFactor = location.pathname === "/login/2fa",
     [busy, setBusy] = useState(false);
   return (
     <Box
-      sx={{
+      sx={(th) => ({
         minHeight: "100vh",
-        display: "grid",
-        gridTemplateColumns: {
-          xs: "1fr",
-          md: "1fr 1fr",
-        },
-      }}
+        backgroundImage: `radial-gradient(circle at 78% 35%, ${th.awg.soft}, transparent 42%)`,
+      })}
     >
+      <Box component="header" sx={barSx}>
+        <Box sx={{ flex: 1 }}>
+          <Brand />
+        </Box>
+        <LanguagePicker />
+        <ThemeButton mode={mode} toggle={toggle} />
+      </Box>
       <Box
         sx={{
-          display: {
-            xs: "none",
-            md: "flex",
-          },
-          bgcolor: "#183d30",
-          color: "#eff7f1",
-          p: 7,
-          flexDirection: "column",
-          justifyContent: "space-between",
+          minHeight: "calc(100vh - 64px)",
+          maxWidth: 1060,
+          mx: "auto",
+          px: { xs: 2, sm: 3 },
+          py: 4,
+          display: "grid",
+          alignItems: "center",
+          gap: 8,
+          gridTemplateColumns: { xs: "1fr", md: "minmax(0,1fr) 440px" },
         }}
       >
-        <Stack direction="row" spacing={2} alignItems="center">
-          <SatelliteAlt />
-          <Typography fontWeight={700}>{t("GNSS Caster")}</Typography>
-        </Stack>
-        <Box>
-          <Typography
-            variant="overline"
-            sx={{
-              color: "#95c5ae",
-            }}
-          >
-            {t("FROM BASE TO FIELD")}
+        <Box sx={{ display: { xs: "none", md: "block" } }}>
+          <Typography variant="overline" color="primary">
+            {t("FROM BASE TO ROVER")}
           </Typography>
           <Typography
             sx={{
-              fontSize: {
-                md: 44,
-                lg: 56,
-              },
-              fontWeight: 600,
+              fontSize: "3.6rem",
+              fontWeight: 700,
               lineHeight: 1.12,
-              letterSpacing: "-.04em",
-              mt: 2,
-              maxWidth: 500,
+              letterSpacing: "-.045em",
+              mt: 1,
             }}
           >
             {t("Precision starts")}
@@ -70,92 +65,61 @@ export default function Login({ boot }) {
             {t("with a connection.")}
           </Typography>
           <Typography
+            color="text.secondary"
             sx={{
-              mt: 3,
-              color: "#bdd4c8",
-              maxWidth: 390,
+              mt: 2.5,
+              fontSize: "1.05rem",
+              lineHeight: 1.7,
+              maxWidth: 480,
             }}
           >
             {t(
               "Manage your base stations, correction streams and rover access in one place.",
             )}
           </Typography>
-          <Box
-            sx={{
-              mt: 8,
-              width: "80%",
-              height: 140,
-              borderTop: "1px solid #416651",
-              borderBottom: "1px solid #416651",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-            }}
-          >
-            {["BASE", "CASTER", "ROVER"].map((v, i) => (
-              <React.Fragment key={t(v)}>
-                {i > 0 && (
-                  <Box
-                    sx={{
-                      flex: 1,
-                      height: 1,
-                      mx: 2,
-                      bgcolor: "#628d75",
-                    }}
-                  />
-                )}
-                <Typography
-                  variant="overline"
-                  sx={{
-                    color: "#bdd4c8",
-                  }}
-                >
-                  {t(v)}
-                </Typography>
-              </React.Fragment>
+          <Stack spacing={2.2} sx={{ mt: 5 }}>
+            {[
+              [CellTower, t("Base stations and RTCM corrections")],
+              [RouteIcon, t("Rover access and connections")],
+              [BackupOutlined, t("Backups and maintenance")],
+            ].map(([Icon, text]) => (
+              <Stack
+                key={text}
+                direction="row"
+                spacing={1.6}
+                alignItems="center"
+              >
+                <Icon sx={{ fontSize: 20, color: "primary.main" }} />
+                <Typography variant="body2">{text}</Typography>
+              </Stack>
             ))}
-          </Box>
+          </Stack>
         </Box>
-        <Typography
-          variant="caption"
-          sx={{
-            color: "#95b4a2",
-          }}
-        >
-          {t("GNSS Caster \xB7 ")}
-          {boot.version}
-        </Typography>
-      </Box>
-      <Box
-        sx={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          p: 3,
-        }}
-      >
         <Box
-          sx={{
-            width: "100%",
-            maxWidth: 380,
-          }}
+          sx={(th) => ({
+            p: { xs: 3, sm: 5 },
+            borderRadius: "28px",
+            border: `1px solid ${th.awg.line}`,
+            bgcolor: "background.paper",
+            boxShadow: "0 24px 70px rgba(0,0,0,.22)",
+          })}
         >
-          <Box sx={{ mb: 3 }}>
-            <LanguagePicker />
-          </Box>
           <Box
-            sx={{
-              color: "primary.main",
-              mb: 4,
-            }}
+            sx={(th) => ({
+              width: 56,
+              height: 56,
+              mb: 3.5,
+              borderRadius: "16px",
+              display: "grid",
+              placeItems: "center",
+              border: `1px solid ${th.awg.edge}`,
+              bgcolor: th.awg.soft,
+              color: th.awg.ink,
+            })}
           >
-            <SatelliteAlt
-              sx={{
-                fontSize: 36,
-              }}
-            />
+            <LockOutlined />
           </Box>
-          <Typography variant="h4" component="h1">
+          <Typography variant="h4" component="h1" sx={{ fontSize: "1.65rem" }}>
             {twoFactor ? t("Verify it\u2019s you") : t("Welcome back")}
           </Typography>
           <Typography

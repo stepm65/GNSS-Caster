@@ -1110,8 +1110,8 @@ function Console({ id, canEdit }) {
         sx={{
           height: 320,
           overflow: "auto",
-          bgcolor: "#12211d",
-          color: "#b8d7c9",
+          bgcolor: "#0b0d10",
+          color: "#d7dbe0",
           p: 2,
           borderRadius: 2,
           fontSize: ".75rem",

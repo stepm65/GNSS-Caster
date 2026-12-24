@@ -34,11 +34,16 @@ test("overview keeps detailed diagnostics on a separate page", async ({
   page,
 }) => {
   await page.goto("/dashboard");
-  await expect(page.getByText("Streaming", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("main").getByText("Streaming", { exact: true }),
+  ).toBeVisible();
   await expect(page.getByText("Database responds to a read query")).toHaveCount(
     0,
   );
-  await page.getByRole("link", { name: "Open diagnostics" }).click();
+  await page
+    .getByRole("main")
+    .getByRole("link", { name: "Diagnostics", exact: true })
+    .click();
   await expect(
     page.getByText("Database responds to a read query"),
   ).toBeVisible();
@@ -53,10 +58,11 @@ test("mobile navigation and light/dark theme persist", async ({ page }) => {
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBeTruthy();
-  await page.getByRole("button", { name: "Switch to dark theme" }).click();
+  // Dark is the default until the viewer chooses otherwise.
+  await page.getByRole("button", { name: "Switch to light theme" }).click();
   await page.reload();
   await expect(
-    page.getByRole("button", { name: "Switch to light theme" }),
+    page.getByRole("button", { name: "Switch to dark theme" }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Open navigation" }).click();
   await page.getByRole("link", { name: "Backups", exact: true }).click();
@@ -280,6 +286,7 @@ test("failed API requests never display a healthy overview", async ({
     page.getByText("Receiver diagnostics unavailable"),
   ).toBeVisible();
   await expect(page.getByText("Unknown", { exact: true })).toBeVisible();
+  await expect(page.getByText("No base stations configured")).toHaveCount(0);
 });
 
 test("expired session gives a sign-in action", async ({ page }) => {
@@ -418,7 +425,9 @@ test("a page opened in a background tab loads non-polling settings", async ({
 
 test("capture desktop and mobile preview", async ({ page }) => {
   await page.goto("/dashboard");
-  await expect(page.getByText("Streaming", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("main").getByText("Streaming", { exact: true }),
+  ).toBeVisible();
   await page.screenshot({
     path: "../validation/ui/overview-desktop.png",
     fullPage: true,
@@ -444,9 +453,35 @@ test("capture desktop and mobile preview", async ({ page }) => {
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/dashboard");
-  await expect(page.getByText("Streaming", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("main").getByText("Streaming", { exact: true }),
+  ).toBeVisible();
   await page.screenshot({
     path: "../validation/ui/overview-mobile.png",
     fullPage: true,
   });
+});
+
+test("overview shows why a station has no fresh corrections", async ({
+  page,
+}) => {
+  await page.route("**/api/diagnostics", async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.stations[0].rtcm = "stale";
+    data.stations[0].message = "No valid RTCM frame for 95 seconds";
+    await route.fulfill({ json: data });
+  });
+  await page.goto("/dashboard");
+  const main = page.getByRole("main");
+  await expect(
+    main.getByText("No valid RTCM frame for 95 seconds"),
+  ).toBeVisible();
+  await expect(main.getByText("0 / 1", { exact: true })).toBeVisible();
+  await expect(main.getByText("Streaming", { exact: true })).toHaveCount(0);
+});
+
+test("rover without an expiry date is shown as unlimited", async ({ page }) => {
+  await page.goto("/rovers");
+  await expect(page.getByRole("cell", { name: "No expiry" })).toBeVisible();
 });

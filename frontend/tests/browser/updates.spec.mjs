@@ -226,41 +226,64 @@ test("Russian mobile update confirmation remains readable and keyboard accessibl
   });
 });
 
-test("unfinished maintenance shows recovery instructions and blocks installation", async ({ page }) => {
-  const state = status();
-  state.recovery = [{
-    id: "rollback-fixture",
-    recovery_command: "sudo python3 -I /var/lib/gnss-caster-maintenance/recovery.py recover rollback-fixture --confirm",
-  }];
-  await open(page, state);
-  await expect(page.getByRole("button", { name: "Install version 3.4.0" })).toBeDisabled();
-  await expect(page.getByText(state.recovery[0].recovery_command, { exact: true })).toBeVisible();
-});
-
-test("key cabinet pages pass automated accessibility checks", async ({
+test("unfinished maintenance shows recovery instructions and blocks installation", async ({
   page,
 }) => {
-  for (const path of [
-    "/login",
-    "/dashboard",
-    "/backups",
-    "/diagnostics",
-    "/system_configuration",
-  ]) {
-    await page.goto(path);
-    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    const results = await new AxeBuilder({ page })
-      .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
-      .analyze();
-    expect(
-      results.violations.map((v) => ({
-        id: v.id,
-        nodes: v.nodes.map((n) => ({
-          target: n.target,
-          reason: n.failureSummary,
-        })),
-      })),
-      path,
-    ).toEqual([]);
-  }
+  const state = status();
+  state.recovery = [
+    {
+      id: "rollback-fixture",
+      recovery_command:
+        "sudo python3 -I /var/lib/gnss-caster-maintenance/recovery.py recover rollback-fixture --confirm",
+    },
+  ];
+  await open(page, state);
+  await expect(
+    page.getByRole("button", { name: "Install version 3.4.0" }),
+  ).toBeDisabled();
+  await expect(
+    page.getByText(state.recovery[0].recovery_command, { exact: true }),
+  ).toBeVisible();
 });
+
+for (const theme of ["dark", "light"])
+  test(`key cabinet pages pass automated accessibility checks (${theme})`, async ({
+    page,
+  }) => {
+    await page.addInitScript(
+      (value) => localStorage.setItem("gnss_theme", value),
+      theme,
+    );
+    for (const path of [
+      "/login",
+      "/dashboard",
+      "/backups",
+      "/diagnostics",
+      "/base_stations/1",
+      "/rovers",
+      "/logs",
+      "/user_settings",
+      "/system_configuration",
+    ]) {
+      await page.goto(path);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      // Colours are only meaningful once button transitions have ended.
+      await page.waitForLoadState("networkidle");
+      await page.waitForFunction(() =>
+        document.getAnimations().every((a) => a.playState !== "running"),
+      );
+      const results = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+        .analyze();
+      expect(
+        results.violations.map((v) => ({
+          id: v.id,
+          nodes: v.nodes.map((n) => ({
+            target: n.target,
+            reason: n.failureSummary,
+          })),
+        })),
+        path,
+      ).toEqual([]);
+    }
+  });
