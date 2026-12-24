@@ -19018,7 +19018,7 @@ class RoverHistory:
         self.path = ''
         self._lock = threading.Lock()
         self._ready = False
-        self._saved = 0.0
+        self._saved = float('-inf')  # the monotonic clock starts near zero at boot
 
     def init_app(self, app):
         # Installer steps create the application as root: open nothing here.

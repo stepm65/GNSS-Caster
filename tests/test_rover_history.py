@@ -83,6 +83,15 @@ class RoverHistoryTests(unittest.TestCase):
         row, = after.rows(0)
         self.assertEqual((row['open'], row['seconds'], row['reason']), (False, 400, 'caster'))
 
+    def test_open_sessions_are_noted_right_after_boot_and_then_rarely(self):
+        session = self.begin()
+        boot = 5.0
+        with patch.object(self.ns['time'], 'monotonic', lambda: boot):
+            for boot, expected in ((5.0, 60), (200.0, 60), (400.0, 180)):
+                self.now += 60
+                self.history.keep([session])
+                self.assertEqual(self.history.rows(0)[0]['last_seen'], 1_800_000_000 + expected)
+
     def test_old_and_excess_rows_are_removed(self):
         self.history.end(self.begin(), 'rover', 0)
         self.now += 366 * 86400
