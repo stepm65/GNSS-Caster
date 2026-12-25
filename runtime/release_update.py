@@ -211,6 +211,34 @@ def lock(path):
         os.close(fd)
 
 
+DPKG_LOCK = Path('/var/lib/dpkg/lock-frontend')
+
+
+@contextlib.contextmanager
+def packages_idle():
+    """Keep system package updates away while the caster is being updated.
+
+    Unattended upgrades restart services that use a replaced library, and that
+    included the unit of this very updater: the installation was cut off halfway
+    and rolled back. This is the lock apt itself takes, so it waits its turn.
+    """
+    import fcntl
+    busy = 'System packages are being updated; try again in 15 minutes'
+    result = run(['/usr/bin/systemctl', 'show', 'apt-daily-upgrade.service', '--property=ActiveState', '--value'],
+                 capture_output=True, timeout=10)
+    if str(result.stdout).strip() in ('active', 'activating', 'reloading', 'deactivating'):
+        raise UpdateError(busy)
+    if not DPKG_LOCK.exists():
+        yield
+        return
+    with DPKG_LOCK.open('r+b') as handle:
+        try:
+            fcntl.lockf(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            raise UpdateError(busy) from error
+        yield
+
+
 def run(arguments, **kwargs):
     return subprocess.run(arguments, env=CLEAN_ENV, text=True, **kwargs)
 
@@ -317,7 +345,7 @@ def start(tag, digest):
         preflight_space()
         # Confirm the other maintenance lock is currently free. The worker
         # obtains and retains it again before doing any work.
-        with lock(Path('/run/gnss-caster-maintenance.lock')):
+        with lock(Path('/run/gnss-caster-maintenance.lock')), packages_idle():
             pass
         run(['/usr/bin/systemctl', 'stop', UNIT], capture_output=True, timeout=15)
         run(['/usr/bin/systemctl', 'reset-failed', UNIT], capture_output=True, timeout=15)
@@ -503,7 +531,7 @@ def worker(tag, digest):
         write_json('state.json', state)
 
     try:
-        with lock(Path('/run/gnss-caster-maintenance.lock')) as maintenance_fd:
+        with lock(Path('/run/gnss-caster-maintenance.lock')) as maintenance_fd, packages_idle():
             keep_previous_log()
             (STORE / 'maintenance.log').write_text(f'Updating to {tag}\n', encoding='utf-8')
             stage('checking', 'Validating stable release')

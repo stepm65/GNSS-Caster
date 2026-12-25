@@ -163,6 +163,7 @@ class ReleaseWorkerTests(unittest.TestCase):
         with patch.object(updater, 'lock', side_effect=lambda path: contextlib.nullcontext()), \
              patch.object(updater, 'status', return_value={'job': {'status': 'idle'}}), \
              patch.object(updater, 'read_json', return_value={'checked_at': time.time(), 'candidate': candidate}), \
+             patch.object(updater, 'packages_idle', contextlib.nullcontext), \
              patch.object(updater, 'run', side_effect=execute) as run:
             self.assertEqual(updater.start('v3.4.0', DIGEST)['status'], 'queued')
             self.assertEqual(len([c for c in run.call_args_list if c.args[0][0].endswith('systemd-run')]), 1)
@@ -188,6 +189,7 @@ class ReleaseWorkerTests(unittest.TestCase):
              patch.object(updater, 'fetch', side_effect=fetch_error or [json.dumps(release()).encode(), CONTENT, b'{}']), \
              patch.object(updater, 'BASE', self.base), \
              patch.object(updater, 'active_rovers', return_value=connected), \
+             patch.object(updater, 'packages_idle', contextlib.nullcontext), \
              patch.object(updater, 'run', side_effect=execute), \
              patch.object(updater, 'run_installation', side_effect=execute) as run:
             result = updater.worker('v3.4.0', DIGEST)
@@ -250,6 +252,32 @@ class ReleaseWorkerTests(unittest.TestCase):
                             updater.verify_signature(base / 'installer.sh', 'v3.4.0')
                     else:
                         updater.verify_signature(base / 'installer.sh', 'v3.4.0')
+
+    def test_system_package_update_and_caster_update_exclude_each_other(self):
+        import subprocess, sys
+        def service(state):
+            return patch.object(updater, 'run', return_value=NS(stdout=state + '\n'))
+        # Another process, as apt is: these locks do not exclude their own owner.
+        attempt = ("import fcntl,sys\nf=open(sys.argv[1],'r+b')\n"
+                   "try: fcntl.lockf(f,fcntl.LOCK_EX|fcntl.LOCK_NB)\nexcept OSError: sys.exit(3)\n")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'lock-frontend'; path.touch()
+            with patch.object(updater, 'DPKG_LOCK', path):
+                with service('inactive'), updater.packages_idle():
+                    self.assertEqual(subprocess.run([sys.executable, '-c', attempt, str(path)]).returncode, 3)
+                self.assertEqual(subprocess.run([sys.executable, '-c', attempt, str(path)]).returncode, 0)
+                with service('activating'), self.assertRaisesRegex(updater.UpdateError, 'System packages'):
+                    with updater.packages_idle():
+                        self.fail('entered during a package update')
+                holder = subprocess.Popen([sys.executable, '-c', attempt + "print('held',flush=True)\nsys.stdin.read()", str(path)],
+                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+                try:
+                    holder.stdout.readline()
+                    with service('inactive'), self.assertRaisesRegex(updater.UpdateError, 'System packages'):
+                        with updater.packages_idle():
+                            self.fail('entered while apt holds its lock')
+                finally:
+                    holder.communicate()
 
     def test_reboot_is_reported_as_interruption(self):
         self.state['boot_id'] = 'old-boot'
