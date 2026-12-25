@@ -41,7 +41,7 @@ set -eE
 # Product version. This is the single source of truth for the startup banner,
 # the --version flag and the runtime "Server: GNSS-Caster/<version>" NTRIP
 # header (the latter via the generated app/version.py). Bump on every release.
-CASTER_VERSION="3.9.0"
+CASTER_VERSION="3.9.1"
 
 # Basename of this script as invoked, so --help / usage text stays correct even
 # if the file is renamed for distribution.
@@ -22129,6 +22129,54 @@ def create_app():
         app.config['SESSION_COOKIE_SECURE'] = bool(active_tls_bootstrap.get('https_enabled'))
         app.config['REMEMBER_COOKIE_SECURE'] = bool(active_tls_bootstrap.get('https_enabled'))
 
+        packed_assets = {}
+
+        def without_cookie_variance(wsgi_app):
+            # Flask marks every answer as depending on the cookie, and the cookie
+            # changes with every page: a browser would fetch the files again.
+            def wrapped(environ, start_response):
+                if not str(environ.get('PATH_INFO', '')).startswith('/static/ui/assets/'):
+                    return wsgi_app(environ, start_response)
+
+                def start(status, headers, exc_info=None):
+                    headers = [(name, 'Accept-Encoding' if name.lower() == 'vary' else value) for name, value in headers]
+                    return start_response(status, headers, exc_info)
+                return wsgi_app(environ, start)
+            return wrapped
+
+        app.wsgi_app = without_cookie_variance(app.wsgi_app)
+
+        @app.after_request
+        def deliver_interface_quickly(response):
+            """Compress the interface and let a browser keep it.
+
+            The names contain a checksum of the content, so a kept file is never
+            stale. Browsers do not keep files from a site with a self-signed
+            certificate, and there compression decides how long a page opens.
+            """
+            if (not request.path.startswith('/static/ui/assets/') or response.status_code not in (200, 304)
+                    or not request.path.endswith('.js')):
+                return response
+            response.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
+            response.headers['Vary'] = 'Accept-Encoding'
+            if (response.status_code != 200 or request.method != 'GET' or 'Range' in request.headers
+                    or not request.accept_encodings['gzip']):
+                return response
+            packed = packed_assets.get(request.path)
+            if packed is None:
+                import gzip
+                response.direct_passthrough = False
+                # Few files, all written by the installer: kept for good.
+                packed = packed_assets[request.path] = gzip.compress(response.get_data(), 6, mtime=0)
+            else:
+                response.close()
+            response.direct_passthrough = False
+            response.set_data(packed)
+            response.headers['Content-Encoding'] = 'gzip'
+            # The bytes differ from the plain file, so its tag no longer names them.
+            response.headers.pop('ETag', None)
+            return response
+
         @app.after_request
         def apply_security_headers(response):
             csp_nonce_value = _get_or_create_csp_nonce()
@@ -22194,6 +22242,10 @@ def create_app():
 
         @app.before_request
         def enforce_csrf_protection():
+            if request.method in ('GET', 'HEAD') and request.path.startswith('/static/ui/assets/'):
+                # Public files of the interface: no account, no session, no
+                # database. The page that names them was checked itself.
+                return None
             # Session inactivity timeout (applies to authenticated sessions).
             if current_user.is_authenticated:
                 now_ts = int(time.time())
@@ -27712,6 +27764,8 @@ cat > $APP/web/templates/base.html << 'EOF'
   <meta name="color-scheme" content="light dark">
   <title>GNSS Caster</title>
   <link rel="icon" href="data:,">
+  <link rel="modulepreload" href="/static/ui/assets/react-jXfa8aXg.js">
+  <link rel="modulepreload" href="/static/ui/assets/material-fcsPO6gb.js">
   <style nonce="{{ csp_nonce() }}">body{margin:0;background:#eef0f3;font-family:"Segoe UI",sans-serif}.boot{padding:32px;color:#535b66}html[data-theme="dark"] body{background:#101216}html[data-theme="dark"] .boot{color:#b4bac3}</style>
   <script nonce="{{ csp_nonce() }}">try{document.documentElement.dataset.theme=localStorage.getItem('gnss_theme')==='light'?'light':'dark'}catch(e){document.documentElement.dataset.theme='dark'}</script>
 </head>
