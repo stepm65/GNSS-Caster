@@ -304,7 +304,10 @@ def start(tag, digest):
                  'started_at': int(time.time()), 'boot_id': boot_id(), 'message': 'Update queued'}
         write_json('state.json', state)
         try:
-            result = run(['/usr/bin/systemd-run', '--unit=' + UNIT, '--property=Type=oneshot',
+            # Without --no-block a oneshot unit is waited for to its end. The
+            # installer stops the web service meanwhile, so the browser got a
+            # broken connection instead of the answer that the update started.
+            result = run(['/usr/bin/systemd-run', '--no-block', '--unit=' + UNIT, '--property=Type=oneshot',
                           '--property=RemainAfterExit=yes', '--property=UMask=0077',
                           '--property=TimeoutStartSec=infinity', f'--property=TimeoutStopSec={ROLLBACK_TIMEOUT + 60}',
                           '--property=KillMode=mixed', '/usr/bin/python3', '-I',

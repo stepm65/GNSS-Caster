@@ -166,6 +166,8 @@ class ReleaseWorkerTests(unittest.TestCase):
              patch.object(updater, 'run', side_effect=execute) as run:
             self.assertEqual(updater.start('v3.4.0', DIGEST)['status'], 'queued')
             self.assertEqual(len([c for c in run.call_args_list if c.args[0][0].endswith('systemd-run')]), 1)
+            # Waiting for the unit would outlive the web service it stops.
+            self.assertIn('--no-block', next(c for c in run.call_args_list if c.args[0][0].endswith('systemd-run')).args[0])
 
     base = Path('/opt/gnss-caster')
 

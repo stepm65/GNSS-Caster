@@ -1000,5 +1000,6 @@
   "Reason": "Причина",
   "The caster was not running": "Кастер не работал",
   "The station sent no corrections": "Станция не передавала поправки",
-  "Times are accurate to five minutes.": "Время указано с точностью до пяти минут."
+  "Times are accurate to five minutes.": "Время указано с точностью до пяти минут.",
+  "The connection was lost, but the update has probably started. Do not repeat it: wait 15 minutes, then reload the page.": "Связь прервалась, но обновление, скорее всего, уже началось. Не запускайте его снова: подождите 15 минут и обновите страницу."
 }
