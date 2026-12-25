@@ -17,6 +17,7 @@ import Autorenew from "@mui/icons-material/Autorenew";
 import { Session } from "../session";
 import { api } from "../api";
 import { useAction, useResource } from "../hooks";
+import { certificateHint } from "../journal";
 import {
   Confirm,
   Fields,
@@ -111,6 +112,38 @@ function schema(method, secrets) {
       : []),
   ];
 }
+function bindExample(value) {
+  const key = value.key_name || "gnss-caster",
+    record =
+      value.alias || `_acme-challenge.${value.domain || "caster.example.com"}`;
+  return `tsig-keygen -a ${value.algorithm} ${key} > /etc/bind/gnss-caster.key
+chown root:bind /etc/bind/gnss-caster.key && chmod 640 /etc/bind/gnss-caster.key
+
+include "/etc/bind/gnss-caster.key";
+zone "${value.zone || "example.com"}" {
+    …
+    update-policy {
+        grant ${key} name ${record}. TXT;
+    };
+};`;
+}
+function Code({ children }) {
+  return (
+    <Box
+      component="pre"
+      tabIndex={0}
+      sx={{
+        p: 2,
+        borderRadius: 2,
+        bgcolor: "action.hover",
+        fontSize: ".75rem",
+        overflow: "auto",
+      }}
+    >
+      {children}
+    </Box>
+  );
+}
 function steps(state, method) {
   return [
     ["settings", "Reading the settings"],
@@ -174,6 +207,11 @@ function Progress({ state, method, waiting }) {
         <Alert severity={done ? "success" : "error"}>
           {serverMessage(state.message)}
           {state.finished_at ? ` · ${date(state.finished_at)}` : ""}
+          {failed && certificateHint(state.message || "") && (
+            <Typography variant="body2" sx={{ mt: 1 }}>
+              {t(certificateHint(state.message))}
+            </Typography>
+          )}
         </Alert>
       )}
     </Box>
@@ -414,27 +452,23 @@ export default function Certificate({ tls }) {
                       "Create the key on the DNS server, include the file in named.conf and let this key change only one record:",
                     )}
                   </Typography>
-                  <Box
-                    component="pre"
-                    tabIndex={0}
-                    sx={{
-                      p: 2,
-                      borderRadius: 2,
-                      bgcolor: "action.hover",
-                      fontSize: ".75rem",
-                      overflow: "auto",
-                    }}
-                  >
-                    {`tsig-keygen -a ${value.algorithm} ${value.key_name || "gnss-caster"} > /etc/bind/gnss-caster.key
-
-include "/etc/bind/gnss-caster.key";
-zone "${value.zone || "example.com"}" {
-    …
-    update-policy {
-        grant ${value.key_name || "gnss-caster"} name _acme-challenge.${value.domain || "caster.example.com"}. TXT;
-    };
-};`}
-                  </Box>
+                  <Code>{bindExample(value)}</Code>
+                  {value.alias ? (
+                    <>
+                      <Typography variant="body2" sx={{ mt: 1 }}>
+                        {t(
+                          "In the zone of the cabinet add one permanent record:",
+                        )}
+                      </Typography>
+                      <Code>{`_acme-challenge.${value.domain || "caster.example.com"}. IN CNAME ${value.alias}.`}</Code>
+                    </>
+                  ) : (
+                    <Typography variant="body2" sx={{ mt: 1 }}>
+                      {t(
+                        "After this BIND changes the zone by itself: edit it by hand only between rndc freeze and rndc thaw. If you would rather not touch the main zone, keep the temporary record in another one and enter its name in “Another record name”.",
+                      )}
+                    </Typography>
+                  )}
                 </Box>
               )}
               <Stack

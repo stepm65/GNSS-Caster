@@ -58,9 +58,10 @@ import Logout from "@mui/icons-material/Logout";
 import SatelliteAlt from "@mui/icons-material/SatelliteAlt";
 import { csrfToken } from "./api";
 import { Session } from "./session";
-import { Diagnostics, Rovers, Mountpoints, Logs, Rtcm } from "./pages/Core";
+import { Diagnostics, Rovers, Mountpoints, Rtcm } from "./pages/Core";
 const Stations = lazy(() => import("./pages/Stations"));
 const System = lazy(() => import("./pages/System"));
+const Journal = lazy(() => import("./pages/Journal"));
 const Security = lazy(() => import("./pages/Security"));
 const Setup = lazy(() => import("./pages/Setup"));
 const Login = lazy(() => import("./pages/Login"));
@@ -110,7 +111,7 @@ function Content() {
   if (path === "/rovers") return <Rovers />;
   if (path === "/mountpoints") return <Mountpoints />;
   if (path === "/rtcm_settings") return <Rtcm />;
-  if (path === "/logs") return <Logs />;
+  if (path === "/logs") return <Journal />;
   if (["/system_configuration", "/backups"].includes(path)) return <System />;
   if (path === "/user_settings") return <Security />;
   return (

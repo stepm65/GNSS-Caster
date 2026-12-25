@@ -44,6 +44,81 @@ export const sealed = archive(
   541904,
   90000,
 );
+const entry = (id, age, level, module, message, ip_address = null) => ({
+  id,
+  timestamp: now - age,
+  level,
+  module,
+  message,
+  ip_address,
+});
+const off =
+  "Base station DIY-GNSS-MINI-88 is unavailable: [Errno 112] Host is down";
+const journal = [
+  entry(
+    20,
+    40,
+    "INFO",
+    "ntrip",
+    "Rover rover1 connected to BASE88 from 192.0.2.77",
+    "192.0.2.77",
+  ),
+  entry(
+    19,
+    300,
+    "INFO",
+    "station",
+    "Base station DIY-GNSS-MINI-88 sends corrections again after 95 min",
+  ),
+  entry(
+    18,
+    320,
+    "INFO",
+    "bluetooth",
+    "Connected to base station DIY-GNSS-MINI-88 (AA:BB:CC:DD:EE:88 via RFCOMM1)",
+  ),
+  entry(17, 900, "ERROR", "bluetooth", `${off} (repeated 29 times)`),
+  entry(16, 1800, "ERROR", "bluetooth", `${off} (repeated 29 times)`),
+  entry(15, 2700, "ERROR", "bluetooth", off),
+  entry(
+    14,
+    3000,
+    "INFO",
+    "audit",
+    'Admin admin POST /api/system/settings/update payload={"backup_max_copies": "30", "data_retention": "90"}',
+    "192.0.2.10",
+  ),
+  entry(
+    13,
+    3300,
+    "INFO",
+    "tls",
+    "HTTPS certificate installed for caster.example.com",
+  ),
+  entry(
+    12,
+    4200,
+    "WARNING",
+    "auth",
+    "Failed login attempt for user admin",
+    "192.0.2.10",
+  ),
+  entry(
+    11,
+    4230,
+    "WARNING",
+    "auth",
+    "Failed login attempt for user admin",
+    "192.0.2.10",
+  ),
+  entry(
+    10,
+    20000,
+    "ERROR",
+    "maintenance",
+    "Backup backup_20261225_020000.tar.gz.enc was not sent to outside storage: The storage is unreachable: timed out",
+  ),
+];
 const setting = (value, description = "") => ({
   value: String(value),
   description,
@@ -176,7 +251,7 @@ export function fixture(pathname) {
       system: {
         hostname: "caster.local",
         platform: "Linux",
-        version: "3.10.0",
+        version: "3.11.0",
       },
       resources: {
         cpu_percent: 12.8,
@@ -331,29 +406,26 @@ export function fixture(pathname) {
         rtcm_settings: { 1077: true },
       },
     ],
-    "/api/logs": [
-      {
-        id: 1,
-        timestamp: now - 20,
-        level: "INFO",
-        module: "ntrip",
-        message: "Rover rover1 started receiving corrections",
+    "/api/logs/summary": {
+      total_logs: 1284,
+      recent_24h: 46,
+      info_24h: 38,
+      warning_24h: 5,
+      error_24h: 3,
+      modules: ["audit", "auth", "bluetooth", "maintenance", "ntrip", "tls"],
+      last_log_at: now - 20,
+      first_log_at: now - 29 * 86400,
+      retention_days: 30,
+      users: ["admin", "surveyor"],
+      last_error: {
+        ...journal[3],
       },
-      {
-        id: 2,
-        timestamp: now - 40,
-        level: "INFO",
-        module: "bluetooth",
-        message: "Base DIY-GNSS-MINI-88 connected",
-      },
-      {
-        id: 3,
-        timestamp: now - 3600,
-        level: "WARNING",
-        module: "maintenance",
-        message: "External backup storage is not mounted",
-      },
-    ],
+    },
+    "/api/logs/page": {
+      items: journal,
+      more: false,
+      total: journal.length,
+    },
     "/api/rtcm/messages": {
       GPS: [
         { type: 1077, description: "GPS MSM7 observations", enabled: true },

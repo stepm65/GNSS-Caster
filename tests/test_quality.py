@@ -1,4 +1,5 @@
 """Correction quality, silence alerts and outside monitoring: the embedded module."""
+import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import logging
 import os
@@ -49,6 +50,32 @@ class QualityTests(unittest.TestCase):
             self.now += 15
             self.clock += 15
         return events
+
+    def test_results_of_root_jobs_become_entries_once(self):
+        told, monitor = [], self.monitor
+        monitor.journal = lambda *entry, at=0: told.append((entry, at))
+        paths = {name: os.path.join(self.folder, name) for name in ('backup', 'remote', 'certificate')}
+        monitor.RESULTS = tuple((name, paths[name], field) for name, _, field in monitor.RESULTS)
+
+        def leave(job, **state):
+            Path(paths[job]).write_text(json.dumps(state), encoding='utf-8')
+            monitor.collect_results()
+
+        leave('backup', at=START - 90000, ok=True, name='old')  # Before this version: not news.
+        self.assertEqual(told, [])
+        leave('backup', at=START, ok=False)
+        monitor.collect_results()
+        self.assertEqual([entry[0] for entry, _ in told], ['ERROR'])
+        leave('remote', attempt_at=START, filename='b.enc', error='code 403')
+        leave('certificate', finished_at=START, action='test', status='failed', message='x')
+        leave('certificate', finished_at=START + 1, action='renew', status='failed', message='a\nb', domain='d.example')
+        self.assertEqual([entry[2] for entry, _ in told[1:]], [
+            'Backup b.enc was not sent to outside storage: code 403',
+            'HTTPS certificate for d.example was not received: a b'])
+        for broken in ('[1]', 'text', '{"at": "x"}', '{}'):
+            Path(paths['backup']).write_text(broken, encoding='utf-8')
+            monitor.collect_results()
+        self.assertEqual(len(told), 3)
 
     def test_configuring_opens_nothing(self):
         self.assertEqual(os.listdir(self.folder), [])
