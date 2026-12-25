@@ -5,7 +5,7 @@ imports are replaced; counter SQL executes against a real SQLite database.
 """
 import ast
 import base64
-from collections import defaultdict
+from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 import logging
@@ -47,7 +47,7 @@ def server_type(namespace=None):
 def manager():
     ns = dict(socket=socket, Lock=threading.Lock, Thread=threading.Thread,
               Event=threading.Event, Queue=Queue, Empty=Empty, Full=Full,
-              defaultdict=defaultdict, time=time, logger=logging.getLogger('test.rtcm'))
+              defaultdict=defaultdict, deque=deque, time=time, logger=logging.getLogger('test.rtcm'))
     result = embedded_class('rtcm/stream.py', 'RTCMStreamManager', ns)()
     result.is_message_allowed = lambda *args: True
     result.parse_message_type = lambda data: 1005

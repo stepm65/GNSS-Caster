@@ -1,4 +1,4 @@
-import { t, getLocale } from "./i18n";
+import { t, getLocale, serverMessage } from "./i18n";
 import React, { useState } from "react";
 import {
   Alert,
@@ -93,7 +93,7 @@ export function Notice({ value }) {
         }}
         severity={value.severity || "error"}
       >
-        {t(value.text || value.message)}
+        {serverMessage(value.text || value.message)}
         {value.status === 401 && (
           <Button href="/login" size="small">
             {t("Sign in")}
@@ -118,7 +118,7 @@ export function ResourceState({ resource }) {
         <Notice
           value={{
             text:
-              t(resource.error.message) +
+              serverMessage(resource.error.message) +
               (resource.data ? t(" Displaying the last received data.") : ""),
             status: resource.error.status,
           }}

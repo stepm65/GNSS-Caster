@@ -39,6 +39,30 @@ export function t(message, values = []) {
   );
 }
 
+const serverFields = {
+  endpoint: "Address",
+  url: "Address",
+  region: "Region",
+  bucket: "Bucket",
+  prefix: "Folder (optional)",
+  path: "Folder on the server",
+  access_key: "Access key",
+  secret_key: "Secret key",
+  password: "Password or app password",
+  host: "Server",
+  port: "Port",
+  user: "User",
+  keep: "Copies to keep there",
+  domain: "Domain name of the cabinet",
+  email: "Email for Let's Encrypt (optional)",
+  server: "DNS server address",
+  zone: "DNS zone",
+  alias: "Another record name (optional)",
+  key_name: "TSIG key name",
+  key_secret: "TSIG key secret",
+  api_token: "Cloudflare API token",
+};
+
 // Known structured API messages only. Never run this over receiver output or
 // user object names; unmatched technical diagnostics are retained verbatim.
 export function serverMessage(message) {
@@ -54,7 +78,62 @@ export function serverMessage(message) {
       /^The monitoring service answered with code (\d+)$/,
       "The monitoring service answered with code {0}",
     ],
+    [/^Deleted backups: (\d+)$/, "Deleted backups: {0}"],
+    [
+      /^Backup archive (\S+) deleted successfully\.$/,
+      "Backup archive {0} deleted successfully.",
+    ],
+    [
+      /^The storage answered with code (\d+(?: \(\w+\))?)$/,
+      "The storage answered with code {0}",
+    ],
+    [
+      /^The WebDAV server answered with code (\d+)$/,
+      "The WebDAV server answered with code {0}",
+    ],
+    [/^The storage is unreachable: (.*)$/, "The storage is unreachable: {0}"],
+    [
+      /^The WebDAV server is unreachable: (.*)$/,
+      "The WebDAV server is unreachable: {0}",
+    ],
+    [
+      /^The DNS server is unreachable: (.*)$/,
+      "The DNS server is unreachable: {0}",
+    ],
+    [
+      /^The DNS server answered with code (\d+)$/,
+      "The DNS server answered with code {0}",
+    ],
+    [
+      /^The DNS record did not appear on: (.*)$/,
+      "The DNS record did not appear on: {0}",
+    ],
+    [
+      /^Cloudflare answered with code (\d+); check the rights of the token$/,
+      "Cloudflare answered with code {0}; check the rights of the token",
+    ],
+    [
+      /^Let's Encrypt did not confirm the name: (.*)$/s,
+      "Let's Encrypt did not confirm the name: {0}",
+    ],
+    [
+      /^Let's Encrypt has a limit on requests; try again later: (.*)$/s,
+      "Let's Encrypt has a limit on requests; try again later: {0}",
+    ],
+    [
+      /^Second copy path "(.*)" does not exist - is the drive mounted\?$/,
+      'Second copy path "{0}" does not exist - is the drive mounted?',
+    ],
+    [
+      /^Second copy path "(.*)" is not writable\.$/,
+      'Second copy path "{0}" is not writable.',
+    ],
   ];
+  const wrong = message.match(/^Invalid (?:storage|certificate) value: (\w+)$/);
+  if (wrong)
+    return t("Check the value of the field: {0}", [
+      t(serverFields[wrong[1]] || wrong[1]),
+    ]);
   const recovery = message.match(
     /^(.*); Bluetooth recovery: ([a-z_]+) \(attempt (\d+)\)$/,
   );

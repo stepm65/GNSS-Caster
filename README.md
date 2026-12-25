@@ -2,7 +2,7 @@
 
 NTRIP caster and receiver management for Raspberry Pi and Linux, with an English/Russian React + Material UI web cabinet.
 
-**Current source version: 3.9.1** (faster page loading, see [changes](CHANGES.md); not yet checked on the device). Version 3.4.1 was upgraded and checked on the reference Raspberry Pi 4 on 2026-11-04, with the base station switched off. Settings preservation, web services and isolated authentication/upload checks passed; live corrections, restore/rollback and web-driven release installation still require hardware validation. See the [repair validation record](REPAIR_TEST_PLAN.md), [implementation progress](IMPLEMENTATION.md), [product review](PRODUCT_REVIEW.md) and [3.3.0 local validation](validation/audit/REPORT.md).
+**Current source version: 3.10.0** (outside storage for backups, Let's Encrypt certificates and receiver console filters, see [changes](CHANGES.md); not yet checked on the device). Version 3.4.1 was upgraded and checked on the reference Raspberry Pi 4 on 2026-11-04, with the base station switched off. Settings preservation, web services and isolated authentication/upload checks passed; live corrections, restore/rollback and web-driven release installation still require hardware validation. See the [repair validation record](REPAIR_TEST_PLAN.md), [implementation progress](IMPLEMENTATION.md), [product review](PRODUCT_REVIEW.md) and [3.3.0 local validation](validation/audit/REPORT.md).
 
 ![GNSS Caster overview with sample data](validation/ui/overview-desktop.png)
 
@@ -13,6 +13,7 @@ NTRIP caster and receiver management for Raspberry Pi and Linux, with an English
 - Base coordinates, site points, receiver configuration versions and RTCM presets.
 - Separate overview, diagnostics and event-log pages.
 - Backup creation, file upload, verification, download and explicitly confirmed data restore, including encrypted archives; web restoration keeps the installed application code and checks schema/version compatibility before stopping the service. See [backup inspection and recovery](BACKUPS.md).
+- Encrypted copies in S3, SFTP or WebDAV storage, and Let's Encrypt certificates requested from the cabinet, also for a cabinet that is not reachable from the Internet (DNS check).
 - Accounts, roles, two-factor authentication and API tokens.
 - English/Russian interface with an RU | EN switch, Telegram bot with its own language setting, light/dark themes, a choice of interface and monospace fonts, and a responsive layout.
 - A standalone installer with pinned Python dependencies, systemd/nginx configuration and rollback support for maintenance operations.
@@ -87,7 +88,7 @@ cd ..
 python tools/embed_frontend.py
 ```
 
-The release helper has its own source in `runtime/release_update.py`; after edits run `python tools/embed_release_updater.py`. The recovery journal is in `runtime/recovery.py`, embedded with `python tools/embed_recovery.py`. The maintenance broker/client are in `runtime/maintenance_broker.py` and `runtime/maintenance_client.py`, embedded with `python tools/embed_maintenance.py`. Backup format/compatibility logic is in `runtime/backup_format.py`, embedded with `python tools/embed_backup_format.py`. Commit the source and generated installer together; each tool supports `--check`.
+The release helper has its own source in `runtime/release_update.py`; after edits run `python tools/embed_release_updater.py`. The recovery journal is in `runtime/recovery.py`, embedded with `python tools/embed_recovery.py`. The maintenance broker/client are in `runtime/maintenance_broker.py` and `runtime/maintenance_client.py`, embedded with `python tools/embed_maintenance.py`. Backup format/compatibility logic, outside storage and the certificate client are in `runtime/backup_format.py`, `runtime/backup_remote.py` and `runtime/certificate.py`, embedded with `python tools/embed_backup_format.py`. Commit the source and generated installer together; each tool supports `--check`.
 
 Use Node.js 22.12+ and pnpm 11.25.0. See the [frontend guide](frontend/README.md) for local preview and browser tests. The preview uses sample data and rejects writes; it does not connect to an operational caster.
 
