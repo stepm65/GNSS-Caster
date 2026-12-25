@@ -24,7 +24,7 @@ HELPER = Path('/opt/gnss-caster/gnss-caster-privileged-helper.sh')
 AUDIT = Path('/var/lib/gnss-caster-maintenance')
 MAX_REQUEST = 8192
 MAX_OUTPUT = 131072
-READ_ONLY = {'ping', 'release-status', 'systemctl-is-active', 'read-rssi', 'certificate-info'}
+READ_ONLY = {'ping', 'release-status', 'release-log', 'systemctl-is-active', 'read-rssi', 'certificate-info'}
 ENV = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8', 'HOME': '/root'}
 
 
@@ -48,7 +48,7 @@ def validate_request(request):
     mac = lambda v: matches(v, r'(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}')
     number = lambda v, low, high: matches(v, r'[0-9]{1,7}') and low <= int(v) <= high
     unit = lambda kind, v: matches(v, r'gnss-caster-' + kind + r'-[0-9]{1,12}(?:-[0-9a-f]{4})?\.service')
-    if action in ('ping', 'check-maintenance', 'release-status', 'release-check', 'rfkill-unblock-bluetooth', 'recover-bluetooth', 'restart-service', 'reboot-host'):
+    if action in ('ping', 'check-maintenance', 'release-status', 'release-log', 'release-check', 'rfkill-unblock-bluetooth', 'recover-bluetooth', 'restart-service', 'reboot-host'):
         valid = not rest
         timeout = 120 if action == 'release-check' else 60
     elif action == 'release-install':

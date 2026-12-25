@@ -279,6 +279,52 @@ class ReleaseWorkerTests(unittest.TestCase):
                 finally:
                     holder.communicate()
 
+    def test_stages_and_their_times_are_kept_and_published_without_secrets(self):
+        name = 'a' * 32
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory) / 'progress'
+            now = [100]
+            state = {'status': 'queued', 'tag': 'v3.4.0', 'started_at': 100, 'progress_id': name, 'boot_id': 'private',
+                     'snapshot': '/var/backups/private'}
+            with patch.object(updater, 'PROGRESS', folder), patch.object(updater.time, 'time', lambda: now[0]):
+                for seconds, values in ((1, dict(status='checking', step='checking')),
+                                        (4, dict(status='downloading', step='downloading')),
+                                        (9, dict(status='installing', step='installing')),
+                                        (20, dict(phase='dependencies')), (21, {}),
+                                        (30, dict(phase='rollback'))):
+                    now[0] = 100 + seconds
+                    state.update(values)
+                    updater.save_state(state)
+                state['detail'] = 'of the previous stage'
+                updater.record_installer_progress('GNSS maintenance stage: rollback', state)
+                self.assertNotIn('detail', state)
+                updater.record_installer_progress('Requirement already satisfied: flask==3.1.3 in /opt/x (from -r y)', state)
+                updater.publish(state)
+                text = (folder / f'{name}.json').read_text()
+                self.assertEqual(json.loads(text)['detail'], 'flask==3.1.3')
+                state['status'] = 'rolled_back'; now[0] = 140
+                updater.save_state(state)
+                self.assertEqual([(x['name'], x['finished_at'] - x['started_at']) for x in state['steps']],
+                                 [('checking', 3), ('downloading', 5), ('snapshot', 11), ('dependencies', 10), ('rollback', 10)])
+                self.assertNotIn('private', text)
+                self.assertEqual((folder / f'{name}.json').stat().st_mode & 0o777, 0o644)
+                self.assertEqual(folder.stat().st_mode & 0o777, 0o711)
+                self.assertEqual([x.name for x in folder.iterdir()], [f'{name}.json'])
+                for bad in ('../../etc/x', None, 'A' * 32):
+                    updater.publish(dict(state, progress_id=bad))
+                self.assertEqual(len(list(folder.iterdir())), 1)
+                updater.forget_progress()
+                self.assertEqual(list(folder.iterdir()), [])
+            with patch.object(updater, 'PROGRESS', Path('/proc/none/progress')):
+                updater.publish(state)  # Never disturbs the update itself.
+
+    def test_log_for_the_page_is_bounded(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(updater, 'STORE', Path(directory)):
+            self.assertEqual(updater.last_log(), {'lines': []})
+            (Path(directory) / 'maintenance.log').write_text('x' * 5000 + '\n' + 'line\n' * 90000 + 'the end\n')
+            lines = updater.last_log()['lines']
+            self.assertEqual((len(lines), lines[-1]), (200, 'the end'))
+
     def test_reboot_is_reported_as_interruption(self):
         self.state['boot_id'] = 'old-boot'
         with patch.object(updater, 'read_json', side_effect=[self.state, None]), \

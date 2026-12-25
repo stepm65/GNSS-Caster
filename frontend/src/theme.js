@@ -136,6 +136,7 @@ export function buildTheme({ mode, fonts, language }) {
                 borderColor: s.line,
                 color: s.text,
                 "&:hover": { borderColor: s.outline },
+                "&.Mui-disabled": { opacity: 0.45 },
               },
             },
           },
