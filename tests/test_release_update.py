@@ -235,6 +235,22 @@ class ReleaseWorkerTests(unittest.TestCase):
         self.run_worker()
         self.assertIn('why it failed', (updater.STORE / 'maintenance.previous.log').read_text())
 
+    def test_signature_check_really_starts_the_verifier(self):
+        # Nothing but the download is replaced: a mocked process hid a call that
+        # could not work, and versions 3.7.0 and 3.8.0 refused every update.
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            for code in (0, 1):
+                (base / 'release-verify.py').write_text(
+                    f"import sys\nassert sys.argv[2:4] == ['v3.4.0', '--bundle']\nsys.exit({code})\n")
+                with patch.object(updater, 'BASE', base), patch.object(updater, 'STORE', base), \
+                     patch.object(updater, 'fetch', return_value=b'{}'):
+                    if code:
+                        with self.assertRaisesRegex(updater.UpdateError, 'signature'):
+                            updater.verify_signature(base / 'installer.sh', 'v3.4.0')
+                    else:
+                        updater.verify_signature(base / 'installer.sh', 'v3.4.0')
+
     def test_reboot_is_reported_as_interruption(self):
         self.state['boot_id'] = 'old-boot'
         with patch.object(updater, 'read_json', side_effect=[self.state, None]), \

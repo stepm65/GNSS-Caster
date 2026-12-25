@@ -39,7 +39,7 @@ bash <(curl -Ls .../install.sh) -- --status     # run another installer mode wit
 bash <(curl -Ls .../install.sh) dev-latest      # installer from main, unverified: test stands only
 ```
 
-Releases are published from Git tags; see [releases](UPDATES.md#выпуск-новой-версии). Installations from 3.3.0 on can also update from the web cabinet.
+Releases are published from Git tags; see [releases](UPDATES.md#выпуск-новой-версии). Installations from 3.3.0 on can also update from the web cabinet. Exception: 3.7.0 and 3.8.0 cannot, because of a bug fixed in 3.9.0; run the command above once.
 
 ### From a clone
 

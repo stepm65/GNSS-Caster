@@ -2288,7 +2288,7 @@ def verify_signature(path, tag):
     target.write_bytes(bundle)
     os.chmod(target, 0o600)
     result = run(['/usr/bin/python3', '-I', str(BASE / 'release-verify.py'), str(path), tag,
-                  '--bundle', str(target), '--repo', REPO], capture_output=True, text=True, timeout=120)
+                  '--bundle', str(target), '--repo', REPO], capture_output=True, timeout=120)
     if result.returncode:
         raise UpdateError('The signature of the release is missing or wrong; nothing was installed')
 
