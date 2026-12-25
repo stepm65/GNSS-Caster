@@ -218,6 +218,23 @@ class ReleaseWorkerTests(unittest.TestCase):
         result, run = self.run_worker(connected=1)
         self.assertEqual(result['status'], 'failed'); run.assert_not_called()
 
+    def test_short_network_failure_is_waited_out_but_other_errors_are_not(self):
+        lost = updater.NetworkError('offline')
+        with patch.object(updater.time, 'sleep') as sleep:
+            result, _ = self.run_worker(fetch_error=[lost, json.dumps(release()).encode(), lost, lost, CONTENT, b'{}'])
+            self.assertEqual(result['status'], 'succeeded')
+            self.assertEqual(sleep.call_count, 3)
+            result, run = self.run_worker(fetch_error=lost)
+            self.assertEqual(result['status'], 'failed'); run.assert_not_called()
+            sleep.reset_mock()
+            self.run_worker(fetch_error=updater.UpdateError('Untrusted download redirect'))
+            sleep.assert_not_called()
+
+    def test_second_attempt_keeps_the_log_of_the_first(self):
+        self.run_worker(exit_code=1, output='why it failed')
+        self.run_worker()
+        self.assertIn('why it failed', (updater.STORE / 'maintenance.previous.log').read_text())
+
     def test_reboot_is_reported_as_interruption(self):
         self.state['boot_id'] = 'old-boot'
         with patch.object(updater, 'read_json', side_effect=[self.state, None]), \

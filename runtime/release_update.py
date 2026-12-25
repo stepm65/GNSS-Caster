@@ -43,6 +43,10 @@ class UpdateError(Exception):
     pass
 
 
+class NetworkError(UpdateError):
+    """The connection failed; the same request may work a little later."""
+
+
 def version(value):
     match = re.fullmatch(r'v?(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})', str(value))
     if not match:
@@ -92,7 +96,7 @@ def fetch(url, limit):
             chunks, total = [], 0
             while True:
                 if time.monotonic() > deadline:
-                    raise UpdateError('Release download timed out')
+                    raise NetworkError('Release download timed out')
                 chunk = response.read(min(65536, limit + 1 - total))
                 if not chunk:
                     break
@@ -106,7 +110,24 @@ def fetch(url, limit):
             return b'null'
         raise UpdateError(f'GitHub request failed (HTTP {error.code})') from error
     except (OSError, ValueError) as error:
-        raise UpdateError('Cannot contact GitHub securely; check network and system clock') from error
+        raise NetworkError('Cannot contact GitHub securely; check network and system clock') from error
+
+
+def fetch_patiently(url, limit, pauses=(5, 15, 30)):
+    """For the background worker only: nothing has been changed or stopped yet."""
+    for pause in pauses:
+        try:
+            return fetch(url, limit)
+        except NetworkError:
+            time.sleep(pause)
+    return fetch(url, limit)
+
+
+def keep_previous_log():
+    # A second attempt used to erase the only record of why the first one failed.
+    log = STORE / 'maintenance.log'
+    if log.exists():
+        os.replace(log, STORE / 'maintenance.previous.log')
 
 
 def release_candidate(data, installed):
@@ -460,7 +481,7 @@ def verify_signature(path, tag):
     it is issued to the workflow and recorded in a public log.
     """
     try:
-        bundle = fetch(f'https://github.com/{REPO}/releases/download/{tag}/{SIGNATURE}', MAX_JSON)
+        bundle = fetch_patiently(f'https://github.com/{REPO}/releases/download/{tag}/{SIGNATURE}', MAX_JSON)
     except UpdateError as error:
         raise UpdateError('The signature of the release could not be downloaded; nothing was installed') from error
     target = STORE / 'installer.sigstore.json'
@@ -483,16 +504,17 @@ def worker(tag, digest):
 
     try:
         with lock(Path('/run/gnss-caster-maintenance.lock')) as maintenance_fd:
+            keep_previous_log()
             (STORE / 'maintenance.log').write_text(f'Updating to {tag}\n', encoding='utf-8')
             stage('checking', 'Validating stable release')
-            candidate = release_candidate(json.loads(fetch(API + '/tags/' + tag, MAX_JSON)), current_version())
+            candidate = release_candidate(json.loads(fetch_patiently(API + '/tags/' + tag, MAX_JSON)), current_version())
             if not candidate or not candidate['available'] or candidate['sha256'] != digest:
                 raise UpdateError('Release changed; check for updates again')
             if active_rovers():
                 raise UpdateError('Disconnect all rovers before updating')
             preflight_space()
             stage('downloading', 'Downloading and verifying installer')
-            path = install_asset(candidate, fetch(candidate['download_url'], MAX_ASSET))
+            path = install_asset(candidate, fetch_patiently(candidate['download_url'], MAX_ASSET))
             verify_signature(path, tag)
             syntax = run(['/bin/bash', '-n', str(path)], capture_output=True, timeout=15)
             if syntax.returncode:
