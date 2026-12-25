@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sqlite3
 import stat
 import subprocess
@@ -312,6 +313,34 @@ def recover(path):
         return data
 
 
+def prune(keep=3):
+    """Delete finished snapshots except the newest ones.
+
+    Only journaled, completed transactions qualify. With unfinished work nothing
+    is touched; copies without a journal are left to the owner and only counted.
+    """
+    if not ROOT.exists():
+        return
+    trusted_directory(ROOT)
+    states = list_states()
+    if any(data['phase'] not in TERMINAL for _, data in states):
+        print('Unfinished maintenance found; no snapshot was removed')
+        return
+    for leftover in ROOT.glob('.removing-rollback-*'):
+        shutil.rmtree(leftover)
+    states.sort(key=lambda item: (item[1].get('created_at', 0), item[0].name), reverse=True)
+    for path, _ in states[keep:]:
+        # Renamed first: an interrupted removal never looks like a usable copy.
+        doomed = ROOT / f'.removing-{path.name}'
+        os.rename(path, doomed)
+        fsync_directory(ROOT)
+        shutil.rmtree(doomed)
+        print(f'Old rollback snapshot removed: {path.name}')
+    others = [path for path in ROOT.glob('*') if path.is_dir() and not (path / 'transaction.json').exists()]
+    if others:
+        print(f'{len(others)} older copies without a journal are kept in {ROOT}; review and delete them by hand')
+
+
 def summary(path, data):
     return {**{key: value for key, value in data.items()
                if key not in ('inventory', 'initial_inventory', 'owner_start')},
@@ -328,6 +357,8 @@ def main(arguments):
         preflight()
     elif arguments == ['boot-check']:
         boot_check()
+    elif arguments == ['prune']:
+        prune()
     elif len(arguments) == 3 and arguments[0] == 'recover' and arguments[2] == '--confirm':
         path = snapshot_path(arguments[1])
         print(json.dumps(summary(path, recover(path)), ensure_ascii=True))

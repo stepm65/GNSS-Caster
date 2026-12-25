@@ -43,6 +43,10 @@ class UpdateError(Exception):
     pass
 
 
+class NetworkError(UpdateError):
+    """The connection failed; the same request may work a little later."""
+
+
 def version(value):
     match = re.fullmatch(r'v?(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})', str(value))
     if not match:
@@ -92,7 +96,7 @@ def fetch(url, limit):
             chunks, total = [], 0
             while True:
                 if time.monotonic() > deadline:
-                    raise UpdateError('Release download timed out')
+                    raise NetworkError('Release download timed out')
                 chunk = response.read(min(65536, limit + 1 - total))
                 if not chunk:
                     break
@@ -106,7 +110,24 @@ def fetch(url, limit):
             return b'null'
         raise UpdateError(f'GitHub request failed (HTTP {error.code})') from error
     except (OSError, ValueError) as error:
-        raise UpdateError('Cannot contact GitHub securely; check network and system clock') from error
+        raise NetworkError('Cannot contact GitHub securely; check network and system clock') from error
+
+
+def fetch_patiently(url, limit, pauses=(5, 15, 30)):
+    """For the background worker only: nothing has been changed or stopped yet."""
+    for pause in pauses:
+        try:
+            return fetch(url, limit)
+        except NetworkError:
+            time.sleep(pause)
+    return fetch(url, limit)
+
+
+def keep_previous_log():
+    # A second attempt used to erase the only record of why the first one failed.
+    log = STORE / 'maintenance.log'
+    if log.exists():
+        os.replace(log, STORE / 'maintenance.previous.log')
 
 
 def release_candidate(data, installed):
@@ -188,6 +209,34 @@ def lock(path):
         yield fd
     finally:
         os.close(fd)
+
+
+DPKG_LOCK = Path('/var/lib/dpkg/lock-frontend')
+
+
+@contextlib.contextmanager
+def packages_idle():
+    """Keep system package updates away while the caster is being updated.
+
+    Unattended upgrades restart services that use a replaced library, and that
+    included the unit of this very updater: the installation was cut off halfway
+    and rolled back. This is the lock apt itself takes, so it waits its turn.
+    """
+    import fcntl
+    busy = 'System packages are being updated; try again in 15 minutes'
+    result = run(['/usr/bin/systemctl', 'show', 'apt-daily-upgrade.service', '--property=ActiveState', '--value'],
+                 capture_output=True, timeout=10)
+    if str(result.stdout).strip() in ('active', 'activating', 'reloading', 'deactivating'):
+        raise UpdateError(busy)
+    if not DPKG_LOCK.exists():
+        yield
+        return
+    with DPKG_LOCK.open('r+b') as handle:
+        try:
+            fcntl.lockf(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            raise UpdateError(busy) from error
+        yield
 
 
 def run(arguments, **kwargs):
@@ -296,7 +345,7 @@ def start(tag, digest):
         preflight_space()
         # Confirm the other maintenance lock is currently free. The worker
         # obtains and retains it again before doing any work.
-        with lock(Path('/run/gnss-caster-maintenance.lock')):
+        with lock(Path('/run/gnss-caster-maintenance.lock')), packages_idle():
             pass
         run(['/usr/bin/systemctl', 'stop', UNIT], capture_output=True, timeout=15)
         run(['/usr/bin/systemctl', 'reset-failed', UNIT], capture_output=True, timeout=15)
@@ -304,7 +353,10 @@ def start(tag, digest):
                  'started_at': int(time.time()), 'boot_id': boot_id(), 'message': 'Update queued'}
         write_json('state.json', state)
         try:
-            result = run(['/usr/bin/systemd-run', '--unit=' + UNIT, '--property=Type=oneshot',
+            # Without --no-block a oneshot unit is waited for to its end. The
+            # installer stops the web service meanwhile, so the browser got a
+            # broken connection instead of the answer that the update started.
+            result = run(['/usr/bin/systemd-run', '--no-block', '--unit=' + UNIT, '--property=Type=oneshot',
                           '--property=RemainAfterExit=yes', '--property=UMask=0077',
                           '--property=TimeoutStartSec=infinity', f'--property=TimeoutStopSec={ROLLBACK_TIMEOUT + 60}',
                           '--property=KillMode=mixed', '/usr/bin/python3', '-I',
@@ -457,14 +509,14 @@ def verify_signature(path, tag):
     it is issued to the workflow and recorded in a public log.
     """
     try:
-        bundle = fetch(f'https://github.com/{REPO}/releases/download/{tag}/{SIGNATURE}', MAX_JSON)
+        bundle = fetch_patiently(f'https://github.com/{REPO}/releases/download/{tag}/{SIGNATURE}', MAX_JSON)
     except UpdateError as error:
         raise UpdateError('The signature of the release could not be downloaded; nothing was installed') from error
     target = STORE / 'installer.sigstore.json'
     target.write_bytes(bundle)
     os.chmod(target, 0o600)
     result = run(['/usr/bin/python3', '-I', str(BASE / 'release-verify.py'), str(path), tag,
-                  '--bundle', str(target), '--repo', REPO], capture_output=True, text=True, timeout=120)
+                  '--bundle', str(target), '--repo', REPO], capture_output=True, timeout=120)
     if result.returncode:
         raise UpdateError('The signature of the release is missing or wrong; nothing was installed')
 
@@ -479,17 +531,18 @@ def worker(tag, digest):
         write_json('state.json', state)
 
     try:
-        with lock(Path('/run/gnss-caster-maintenance.lock')) as maintenance_fd:
+        with lock(Path('/run/gnss-caster-maintenance.lock')) as maintenance_fd, packages_idle():
+            keep_previous_log()
             (STORE / 'maintenance.log').write_text(f'Updating to {tag}\n', encoding='utf-8')
             stage('checking', 'Validating stable release')
-            candidate = release_candidate(json.loads(fetch(API + '/tags/' + tag, MAX_JSON)), current_version())
+            candidate = release_candidate(json.loads(fetch_patiently(API + '/tags/' + tag, MAX_JSON)), current_version())
             if not candidate or not candidate['available'] or candidate['sha256'] != digest:
                 raise UpdateError('Release changed; check for updates again')
             if active_rovers():
                 raise UpdateError('Disconnect all rovers before updating')
             preflight_space()
             stage('downloading', 'Downloading and verifying installer')
-            path = install_asset(candidate, fetch(candidate['download_url'], MAX_ASSET))
+            path = install_asset(candidate, fetch_patiently(candidate['download_url'], MAX_ASSET))
             verify_signature(path, tag)
             syntax = run(['/bin/bash', '-n', str(path)], capture_output=True, timeout=15)
             if syntax.returncode:

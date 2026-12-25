@@ -227,6 +227,16 @@ export default function Updates() {
                   setWord("");
                   resource.refresh();
                   return { message: result.message };
+                } catch (error) {
+                  // No answer from the caster itself: its proxy replied, or
+                  // nobody did. The request may well have been accepted.
+                  if (!error.status || error.status >= 502)
+                    throw new Error(
+                      t(
+                        "The connection was lost, but the update has probably started. Do not repeat it: wait 15 minutes, then reload the page.",
+                      ),
+                    );
+                  throw error;
                 } finally {
                   setPassword("");
                   resource.refresh();

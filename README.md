@@ -2,7 +2,7 @@
 
 NTRIP caster and receiver management for Raspberry Pi and Linux, with an English/Russian React + Material UI web cabinet.
 
-**Current source version: 3.8.0** (field convenience release, see [changes](CHANGES.md); not yet checked on the device). Version 3.4.1 was upgraded and checked on the reference Raspberry Pi 4 on 2026-11-04, with the base station switched off. Settings preservation, web services and isolated authentication/upload checks passed; live corrections, restore/rollback and web-driven release installation still require hardware validation. See the [repair validation record](REPAIR_TEST_PLAN.md), [implementation progress](IMPLEMENTATION.md), [product review](PRODUCT_REVIEW.md) and [3.3.0 local validation](validation/audit/REPORT.md).
+**Current source version: 3.9.0** (quality history and monitoring release, see [changes](CHANGES.md); not yet checked on the device). Version 3.4.1 was upgraded and checked on the reference Raspberry Pi 4 on 2026-11-04, with the base station switched off. Settings preservation, web services and isolated authentication/upload checks passed; live corrections, restore/rollback and web-driven release installation still require hardware validation. See the [repair validation record](REPAIR_TEST_PLAN.md), [implementation progress](IMPLEMENTATION.md), [product review](PRODUCT_REVIEW.md) and [3.3.0 local validation](validation/audit/REPORT.md).
 
 ![GNSS Caster overview with sample data](validation/ui/overview-desktop.png)
 
@@ -39,7 +39,7 @@ bash <(curl -Ls .../install.sh) -- --status     # run another installer mode wit
 bash <(curl -Ls .../install.sh) dev-latest      # installer from main, unverified: test stands only
 ```
 
-Releases are published from Git tags; see [releases](UPDATES.md#выпуск-новой-версии). Installations from 3.3.0 on can also update from the web cabinet.
+Releases are published from Git tags; see [releases](UPDATES.md#выпуск-новой-версии). Installations from 3.3.0 on can also update from the web cabinet. Exception: 3.7.0 and 3.8.0 cannot, because of a bug fixed in 3.9.0; run the command above once.
 
 ### From a clone
 

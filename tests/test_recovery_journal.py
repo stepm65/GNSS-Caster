@@ -56,6 +56,28 @@ class JournalTests(unittest.TestCase):
         recovery.verify(self.path, state)
         self.assertEqual(list(self.path.glob('.journal-*')), [])
 
+    def finished(self, name, created, phase='committed'):
+        path = self.snapshots / name
+        path.mkdir()
+        (path / 'transaction.json').write_text(json.dumps(
+            {'format': 1, 'id': name, 'phase': phase, 'snapshot_ready': True, 'created_at': created}))
+        return path
+
+    def test_cleanup_keeps_the_newest_finished_and_every_unjournaled_copy(self):
+        for number in range(5):
+            self.finished(f'rollback-{number}', 100 + number)
+        (self.snapshots / 'rollback-legacy').mkdir()
+        (self.snapshots / 'restore-old').mkdir()
+        with contextlib.redirect_stdout(None):
+            recovery.prune()  # The fixture is unfinished work: nothing may go.
+            self.assertEqual(len(list(self.snapshots.iterdir())), 8)
+            recovery.ready(self.path)
+            recovery.mark(self.path, 'committed')  # The newest one.
+            (self.snapshots / '.removing-rollback-interrupted').mkdir()
+            recovery.prune()
+        self.assertEqual(sorted(p.name for p in self.snapshots.iterdir()),
+                         ['restore-old', 'rollback-3', 'rollback-4', 'rollback-fixture', 'rollback-legacy'])
+
     def test_complete_snapshot_detects_file_tampering_and_missing_members(self):
         recovery.ready(self.path)
         state = recovery.read_state(self.path)

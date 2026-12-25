@@ -20,6 +20,7 @@ import Add from "@mui/icons-material/Add";
 import BluetoothSearching from "@mui/icons-material/BluetoothSearching";
 import ArrowBack from "@mui/icons-material/ArrowBack";
 import { Session } from "../session";
+import { Quality } from "./Quality";
 import { api } from "../api";
 import { useAction, useResource, useUnsavedChanges } from "../hooks";
 import {
@@ -947,6 +948,7 @@ function StationDetail({ id }) {
         }}
       >
         <Tab label={t("Telemetry")} />
+        <Tab label={t("Quality")} />
         <Tab label={t("Position & site points")} />
         <Tab label={t("Receiver console")} />
         <Tab label={t("Command history")} />
@@ -977,10 +979,11 @@ function StationDetail({ id }) {
           </Stack>
         </GridBox>
       )}
-      {tab === 1 && <Position id={id} station={station} onUpdated={refresh} />}
-      {tab === 2 && <Console id={id} canEdit={canEdit} />}
-      {tab === 3 && <Commands id={id} />}
-      {tab === 4 && <Versions id={id} onUpdated={refresh} />}
+      {tab === 1 && <Quality id={id} />}
+      {tab === 2 && <Position id={id} station={station} onUpdated={refresh} />}
+      {tab === 3 && <Console id={id} canEdit={canEdit} />}
+      {tab === 4 && <Commands id={id} />}
+      {tab === 5 && <Versions id={id} onUpdated={refresh} />}
       {editor && station && (
         <StationEditor
           station={station}

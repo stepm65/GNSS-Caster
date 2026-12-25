@@ -163,9 +163,12 @@ class ReleaseWorkerTests(unittest.TestCase):
         with patch.object(updater, 'lock', side_effect=lambda path: contextlib.nullcontext()), \
              patch.object(updater, 'status', return_value={'job': {'status': 'idle'}}), \
              patch.object(updater, 'read_json', return_value={'checked_at': time.time(), 'candidate': candidate}), \
+             patch.object(updater, 'packages_idle', contextlib.nullcontext), \
              patch.object(updater, 'run', side_effect=execute) as run:
             self.assertEqual(updater.start('v3.4.0', DIGEST)['status'], 'queued')
             self.assertEqual(len([c for c in run.call_args_list if c.args[0][0].endswith('systemd-run')]), 1)
+            # Waiting for the unit would outlive the web service it stops.
+            self.assertIn('--no-block', next(c for c in run.call_args_list if c.args[0][0].endswith('systemd-run')).args[0])
 
     base = Path('/opt/gnss-caster')
 
@@ -186,6 +189,7 @@ class ReleaseWorkerTests(unittest.TestCase):
              patch.object(updater, 'fetch', side_effect=fetch_error or [json.dumps(release()).encode(), CONTENT, b'{}']), \
              patch.object(updater, 'BASE', self.base), \
              patch.object(updater, 'active_rovers', return_value=connected), \
+             patch.object(updater, 'packages_idle', contextlib.nullcontext), \
              patch.object(updater, 'run', side_effect=execute), \
              patch.object(updater, 'run_installation', side_effect=execute) as run:
             result = updater.worker('v3.4.0', DIGEST)
@@ -215,6 +219,65 @@ class ReleaseWorkerTests(unittest.TestCase):
         self.assertEqual(result['status'], 'failed'); run.assert_not_called()
         result, run = self.run_worker(connected=1)
         self.assertEqual(result['status'], 'failed'); run.assert_not_called()
+
+    def test_short_network_failure_is_waited_out_but_other_errors_are_not(self):
+        lost = updater.NetworkError('offline')
+        with patch.object(updater.time, 'sleep') as sleep:
+            result, _ = self.run_worker(fetch_error=[lost, json.dumps(release()).encode(), lost, lost, CONTENT, b'{}'])
+            self.assertEqual(result['status'], 'succeeded')
+            self.assertEqual(sleep.call_count, 3)
+            result, run = self.run_worker(fetch_error=lost)
+            self.assertEqual(result['status'], 'failed'); run.assert_not_called()
+            sleep.reset_mock()
+            self.run_worker(fetch_error=updater.UpdateError('Untrusted download redirect'))
+            sleep.assert_not_called()
+
+    def test_second_attempt_keeps_the_log_of_the_first(self):
+        self.run_worker(exit_code=1, output='why it failed')
+        self.run_worker()
+        self.assertIn('why it failed', (updater.STORE / 'maintenance.previous.log').read_text())
+
+    def test_signature_check_really_starts_the_verifier(self):
+        # Nothing but the download is replaced: a mocked process hid a call that
+        # could not work, and versions 3.7.0 and 3.8.0 refused every update.
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            for code in (0, 1):
+                (base / 'release-verify.py').write_text(
+                    f"import sys\nassert sys.argv[2:4] == ['v3.4.0', '--bundle']\nsys.exit({code})\n")
+                with patch.object(updater, 'BASE', base), patch.object(updater, 'STORE', base), \
+                     patch.object(updater, 'fetch', return_value=b'{}'):
+                    if code:
+                        with self.assertRaisesRegex(updater.UpdateError, 'signature'):
+                            updater.verify_signature(base / 'installer.sh', 'v3.4.0')
+                    else:
+                        updater.verify_signature(base / 'installer.sh', 'v3.4.0')
+
+    def test_system_package_update_and_caster_update_exclude_each_other(self):
+        import subprocess, sys
+        def service(state):
+            return patch.object(updater, 'run', return_value=NS(stdout=state + '\n'))
+        # Another process, as apt is: these locks do not exclude their own owner.
+        attempt = ("import fcntl,sys\nf=open(sys.argv[1],'r+b')\n"
+                   "try: fcntl.lockf(f,fcntl.LOCK_EX|fcntl.LOCK_NB)\nexcept OSError: sys.exit(3)\n")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'lock-frontend'; path.touch()
+            with patch.object(updater, 'DPKG_LOCK', path):
+                with service('inactive'), updater.packages_idle():
+                    self.assertEqual(subprocess.run([sys.executable, '-c', attempt, str(path)]).returncode, 3)
+                self.assertEqual(subprocess.run([sys.executable, '-c', attempt, str(path)]).returncode, 0)
+                with service('activating'), self.assertRaisesRegex(updater.UpdateError, 'System packages'):
+                    with updater.packages_idle():
+                        self.fail('entered during a package update')
+                holder = subprocess.Popen([sys.executable, '-c', attempt + "print('held',flush=True)\nsys.stdin.read()", str(path)],
+                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+                try:
+                    holder.stdout.readline()
+                    with service('inactive'), self.assertRaisesRegex(updater.UpdateError, 'System packages'):
+                        with updater.packages_idle():
+                            self.fail('entered while apt holds its lock')
+                finally:
+                    holder.communicate()
 
     def test_reboot_is_reported_as_interruption(self):
         self.state['boot_id'] = 'old-boot'

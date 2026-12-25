@@ -120,6 +120,32 @@ test("failed request clears password without retrying installation", async ({
   expect(requests).toBe(1);
 });
 
+test("a proxy error during the start does not invite to repeat it", async ({
+  page,
+}) => {
+  await page.route("**/api/system/updates/install", (route) =>
+    route.fulfill({
+      status: 502,
+      contentType: "text/html",
+      body: "<h1>502 Bad Gateway</h1>",
+    }),
+  );
+  await open(page);
+  await page
+    .getByRole("button", { name: "Install version 3.4.0", exact: true })
+    .click();
+  await page.getByLabel("Type UPDATE to confirm").fill("UPDATE");
+  await page
+    .getByLabel("Current password", { exact: true })
+    .fill("mock-password-only");
+  await page
+    .getByRole("button", { name: "Install update", exact: true })
+    .click();
+  await expect(
+    page.getByRole("dialog").getByText(/the update has probably started/),
+  ).toBeVisible();
+});
+
 test("status survives reload, disconnection and confirmed rollback", async ({
   page,
 }) => {

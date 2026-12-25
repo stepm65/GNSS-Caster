@@ -50,6 +50,10 @@ export function serverMessage(message) {
       "{0}/{1} receivers provide fresh RTCM",
     ],
     [/^only (\d+) satellites in use$/, "only {0} satellites in use"],
+    [
+      /^The monitoring service answered with code (\d+)$/,
+      "The monitoring service answered with code {0}",
+    ],
   ];
   const recovery = message.match(
     /^(.*); Bluetooth recovery: ([a-z_]+) \(attempt (\d+)\)$/,
