@@ -78,6 +78,8 @@ def validate_request(request):
     elif action == 'systemd-job':
         if len(rest) == 2 and rest[0] == 'backup':
             valid = unit('backup', rest[1])
+        elif len(rest) == 2 and rest[0] in ('certificate-issue', 'certificate-test', 'certificate-renew'):
+            valid = unit(rest[0], rest[1])
         elif 3 <= len(rest) <= 5 and rest[0] == 'restore':
             valid = unit('restore', rest[1]) and matches(rest[2], r'backup_[A-Za-z0-9_.-]{1,180}\.tar\.gz(?:\.enc)?') and '..' not in rest[2]
             options = rest[3:]
@@ -93,7 +95,7 @@ def validate_request(request):
     elif action == 'write-backup-cron':
         valid = len(rest) == 2 and rest[0] in ('0', '1') and number(rest[1], 3600, 604800)
     elif action == 'certificate-info':
-        valid = len(rest) == 1 and (rest[0] == '/etc/ssl/certs/gnss-caster.crt' or matches(rest[0], r'/etc/letsencrypt/(?:live|archive)/[A-Za-z0-9_.-]{1,200}/fullchain[0-9]*\.pem'))
+        valid = len(rest) == 1 and (rest[0] in ('/etc/ssl/certs/gnss-caster.crt', '/etc/gnss-caster/tls/fullchain.pem') or matches(rest[0], r'/etc/letsencrypt/(?:live|archive)/[A-Za-z0-9_.-]{1,200}/fullchain[0-9]*\.pem'))
         valid = valid and all(part not in ('.', '..') for part in rest[0].split('/'))
     elif action == 'certbot-renew':
         valid = rest in (['0'], ['1'])

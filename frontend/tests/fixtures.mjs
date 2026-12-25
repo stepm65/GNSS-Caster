@@ -30,11 +30,20 @@ export const station = {
   receiver_model: "UM980",
   firmware_version: "R4.10",
 };
-export const backup = {
-  filename: "backup_20261013_120000.tar.gz",
-  size_bytes: 541872,
-  modified_at: now - 3600,
-};
+// The same fields as _list_backup_files() returns; a Python test compares them.
+const archive = (filename, size_bytes, age) => ({
+  filename,
+  name: filename,
+  path: `/opt/gnss-caster/backups/${filename}`,
+  size_bytes,
+  modified_at: now - age,
+});
+export const backup = archive("backup_20261013_120000.tar.gz", 541872, 3600);
+export const sealed = archive(
+  "backup_20261012_020000.tar.gz.enc",
+  541904,
+  90000,
+);
 const setting = (value, description = "") => ({
   value: String(value),
   description,
@@ -53,6 +62,7 @@ export const settings = {
   bluetooth_discoverable: setting(false),
   auto_backup: setting(true),
   backup_interval: setting(86400),
+  backup_max_copies: setting(30),
   backup_external_path: setting("/media/backup"),
   backup_encryption_enabled: setting(true),
   backup_encryption_passphrase: { value: "", is_secret: true, is_set: true },
@@ -166,7 +176,7 @@ export function fixture(pathname) {
       system: {
         hostname: "caster.local",
         platform: "Linux",
-        version: "3.9.1",
+        version: "3.10.0",
       },
       resources: {
         cpu_percent: 12.8,
@@ -370,28 +380,100 @@ export function fixture(pathname) {
     "/api/system/settings": settings,
     "/api/system/tls": {
       https_enabled: true,
-      domain: "caster.example.com",
-      issuer: "Let’s Encrypt",
-      days_remaining: 65,
-      mode: "letsencrypt",
+      tls_mode: "selfsigned",
+      tls_mode_label: "Self-signed certificate",
+      server_name: "_",
+      cert_path: "/etc/ssl/certs/gnss-caster.crt",
+      key_path: "/etc/ssl/private/gnss-caster.key",
+      certificate_present: true,
+      certificate_info: {
+        subject_common_name: "caster.example.com",
+        issuer_common_name: "caster.example.com",
+        subject_alt_names: [],
+        not_after: new Date((now + 65.5 * 86400) * 1000).toISOString(),
+        days_remaining: 65,
+      },
+    },
+    "/api/system/certificate": {
+      config: {
+        domain: "caster.example.com",
+        method: "rfc2136",
+        email: "",
+        alias: "",
+        server: "192.0.2.53",
+        port: 53,
+        zone: "example.com",
+        key_name: "gnss-caster",
+        algorithm: "hmac-sha256",
+        secrets_set: ["key_secret"],
+      },
+      state: {
+        action: "test",
+        status: "succeeded",
+        step: "done",
+        message: "The check passed: a real certificate can be requested",
+        domain: "caster.example.com",
+        started_at: now - 240,
+        updated_at: now - 180,
+        finished_at: now - 180,
+      },
+      opened_as: "192.0.2.6",
     },
     "/api/system/backups": {
-      items: [backup],
-      count: 1,
-      total_size_bytes: backup.size_bytes,
+      items: [backup, sealed],
+      count: 2,
+      total_size_bytes: backup.size_bytes + sealed.size_bytes,
+    },
+    "/api/system/backups/remote": {
+      config: {
+        type: "s3",
+        keep: 30,
+        endpoint: "https://storage.example.com",
+        region: "us-east-1",
+        bucket: "gnss-copies",
+        prefix: "station-88/",
+        target: "s3://gnss-copies/station-88/ (storage.example.com)",
+        secrets_set: ["access_key", "secret_key"],
+      },
+      encryption_ready: true,
+      task: { status: "idle" },
+      public_key: "",
+      state: {
+        success_at: now - 90000,
+        attempt_at: now - 90000,
+        error: "",
+        filename: sealed.filename,
+      },
+    },
+    "/api/system/backups/remote/files": {
+      items: [
+        { filename: sealed.filename, size_bytes: sealed.size_bytes },
+        {
+          filename: "backup_20261001_020000.tar.gz.enc",
+          size_bytes: 539120,
+        },
+      ],
+      count: 2,
+      total_size_bytes: 1081024,
     },
     "/api/system/backups/storage": {
       local: {
         path: "/opt/gnss-caster/backups",
+        configured: true,
+        exists: true,
         writable: true,
         free_bytes: 5838478336,
+        total_bytes: 31268536320,
       },
       external: {
         path: "/media/backup",
-        writable: true,
         configured: true,
-        mounted: true,
+        exists: true,
+        writable: true,
+        free_bytes: 58384783360,
+        total_bytes: 62725623808,
       },
+      remote: { configured: true, works: true },
       warnings: [],
     },
     "/api/user/sessions": {

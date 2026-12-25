@@ -337,6 +337,7 @@ test("receiver console closes its stream when leaving the tab", async ({
         this.url = url;
         window.streams.push(this);
       }
+      addEventListener() {}
       close() {
         this.closed = true;
       }

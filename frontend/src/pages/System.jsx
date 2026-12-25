@@ -1,11 +1,14 @@
 import { t, serverMessage } from "../i18n";
 import Updates from "./Updates";
 import RestoreBackup from "./RestoreBackup";
+import BackupRules, { OutsideCopies } from "./BackupRules";
+import Certificate from "./Certificate";
 import React, { useContext, useEffect, useRef, useState } from "react";
 import {
   Alert,
   Box,
   Button,
+  Checkbox,
   LinearProgress,
   Stack,
   Tab,
@@ -50,11 +53,6 @@ const groups = [
         label: "Log retention (days)",
         min: 1,
         max: 365,
-      }),
-      field("data_retention", "number", {
-        label: "Backup retention (days)",
-        min: 1,
-        max: 3650,
       }),
       field("gnss_time_sync", "boolean", {
         label: "Synchronize time from GNSS",
@@ -145,29 +143,6 @@ const groups = [
       }),
     ],
   },
-  {
-    name: "Backup policy",
-    fields: [
-      field("auto_backup", "boolean", {
-        label: "Automatic backups",
-      }),
-      field("backup_interval", "number", {
-        label: "Backup interval (seconds)",
-        min: 3600,
-        max: 604800,
-        help: "86400 = daily; 3600 = hourly.",
-      }),
-      field("backup_external_path", "text", {
-        label: "External backup directory",
-        help: "An absolute path on the caster. Leave blank to disable the external copy.",
-      }),
-      field("backup_encryption_enabled", "boolean"),
-      field("backup_encryption_passphrase", "password", {
-        label: "Encryption passphrase",
-        help: "At least 12 characters. Keep this separately so you can restore old backups.",
-      }),
-    ],
-  },
 ];
 function SettingsForm({ group, settings, onSaved }) {
   const { isAdmin } = useContext(Session),
@@ -215,7 +190,8 @@ function SettingsForm({ group, settings, onSaved }) {
     <Panel
       title={group.name}
       caption={t(
-        "Changes are saved explicitly. Connection settings may require a service restart.",
+        group.caption ||
+          "Changes are saved explicitly. Connection settings may require a service restart.",
       )}
     >
       <Box
@@ -508,6 +484,7 @@ function SystemSettings() {
         {groups.map((g) => (
           <Tab key={g.name} label={t(g.name)} />
         ))}
+        <Tab label={t("Backup policy")} />
         <Tab label={t("Certificates")} />
         <Tab label={t("Power")} />
         {isAdmin && <Tab label={t("Updates")} />}
@@ -520,60 +497,15 @@ function SystemSettings() {
           onSaved={settings.refresh}
         />
       )}
-      {tab === groups.length && (
-        <Panel
-          title={t("TLS certificates")}
-          caption={t("HTTPS certificate information and renewal.")}
-        >
-          <ResourceState resource={tls} />
-          <KeyValues data={tls.data} />
-          {isAdmin && (
-            <Stack
-              direction="row"
-              spacing={2}
-              sx={{
-                mt: 3,
-              }}
-            >
-              <Button
-                disabled={action.busy}
-                variant="outlined"
-                onClick={() =>
-                  setConfirm({
-                    title: t("Renew HTTPS certificates?"),
-                    description: t("Runs certificate renewal on the caster."),
-                    url: "/api/system/tls/renew",
-                    body: {
-                      force: false,
-                    },
-                  })
-                }
-              >
-                {t("Renew certificates")}
-              </Button>
-              <Button
-                disabled={action.busy}
-                color="warning"
-                onClick={() =>
-                  setConfirm({
-                    title: t("Force certificate renewal?"),
-                    description: t(
-                      "Requests a new certificate even if renewal is not due. Certificate authority rate limits apply.",
-                    ),
-                    url: "/api/system/tls/renew",
-                    body: {
-                      force: true,
-                    },
-                  })
-                }
-              >
-                {t("Force renewal")}
-              </Button>
-            </Stack>
-          )}
-        </Panel>
+      {tab === groups.length && settings.data && (
+        <BackupRules
+          settings={settings.data}
+          onSaved={settings.refresh}
+          Form={SettingsForm}
+        />
       )}
-      {tab === groups.length + 1 && (
+      {tab === groups.length + 1 && <Certificate tls={tls} />}
+      {tab === groups.length + 2 && (
         <Panel
           title={t("Host power")}
           caption={t(
@@ -616,7 +548,7 @@ function SystemSettings() {
           )}
         </Panel>
       )}
-      {isAdmin && tab === groups.length + 2 && <Updates />}
+      {isAdmin && tab === groups.length + 3 && <Updates />}
       {confirm && (
         <Confirm
           {...confirm}
@@ -639,12 +571,58 @@ function SystemSettings() {
     </>
   );
 }
+function Disk({ title, disk }) {
+  return (
+    <Panel title={t(title)}>
+      {!disk?.path ? (
+        <Typography variant="body2" color="text.secondary">
+          {t("Not set up")}
+        </Typography>
+      ) : (
+        <>
+          <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
+            {disk.path}
+          </Typography>
+          {disk.exists === false || disk.writable === false ? (
+            <Alert severity="warning" sx={{ mt: 1 }}>
+              {disk.exists === false
+                ? t("The folder is not available")
+                : t("The folder cannot be written to")}
+            </Alert>
+          ) : (
+            <>
+              <LinearProgress
+                variant="determinate"
+                aria-label={t("Disk usage")}
+                value={
+                  disk.total_bytes
+                    ? 100 - (100 * disk.free_bytes) / disk.total_bytes
+                    : 0
+                }
+                sx={{ my: 1.5 }}
+              />
+              <Typography variant="body2" color="text.secondary">
+                {t("Free: {0} of {1}", [
+                  bytes(disk.free_bytes),
+                  bytes(disk.total_bytes),
+                ])}
+              </Typography>
+            </>
+          )}
+        </>
+      )}
+    </Panel>
+  );
+}
 function Backups() {
   const { isAdmin, canEdit } = useContext(Session),
     backups = useResource("/api/system/backups?limit=50"),
     storage = useResource("/api/system/backups/storage", 60000),
     action = useAction();
+  const remote = useResource(isAdmin ? "/api/system/backups/remote" : null, 0);
   const [confirm, setConfirm] = useState(null),
+    [picked, setPicked] = useState([]),
+    [transfer, setTransfer] = useState(0),
     [uploading, setUploading] = useState(false),
     [progress, setProgress] = useState(0);
   const [job, setJob] = useState(() => {
@@ -692,6 +670,8 @@ function Backups() {
     } catch {}
   }
   const activeJob = !!job && !finished;
+  const rows = backups.data?.items || [],
+    selected = picked.filter((name) => rows.some((r) => r.filename === name));
   async function upload(file) {
     if (!file) return;
     setUploading(true);
@@ -882,14 +862,62 @@ function Backups() {
           backups.data?.count ?? 0,
           bytes(backups.data?.total_size_bytes),
         ])}
-        action={<Button onClick={backups.refresh}>{t("Refresh")}</Button>}
+        action={
+          <Stack
+            direction="row"
+            useFlexGap
+            flexWrap="wrap"
+            justifyContent="flex-end"
+          >
+            {selected.length > 0 && (
+              <Button
+                color="error"
+                disabled={activeJob || uploading}
+                onClick={() =>
+                  setConfirm({ type: "delete", filenames: selected })
+                }
+              >
+                {t("Delete selected ({0})", [selected.length])}
+              </Button>
+            )}
+            <Button onClick={backups.refresh}>{t("Refresh")}</Button>
+          </Stack>
+        }
       >
         <DataTable
-          rows={backups.data?.items || []}
+          rows={rows}
           columns={[
+            ...(isAdmin
+              ? [
+                  {
+                    key: "select",
+                    label: "Select",
+                    sx: { width: 48 },
+                    render: (r) => (
+                      <Checkbox
+                        size="small"
+                        checked={selected.includes(r.filename)}
+                        slotProps={{
+                          input: {
+                            "aria-label": t("Select {0}", [r.filename]),
+                          },
+                        }}
+                        onChange={(e) =>
+                          setPicked(
+                            e.target.checked
+                              ? [...selected, r.filename]
+                              : selected.filter((x) => x !== r.filename),
+                          )
+                        }
+                      />
+                    ),
+                  },
+                ]
+              : []),
             {
               key: "filename",
               label: t("Backup archive"),
+              sx: { overflowWrap: "anywhere" },
             },
             {
               key: "modified_at",
@@ -936,6 +964,24 @@ function Backups() {
                   >
                     {t("Restore")}
                   </Button>
+                  {remote.data?.config && r.filename.endsWith(".enc") && (
+                    <Button
+                      size="small"
+                      disabled={action.busy}
+                      onClick={() =>
+                        action.run(async () => {
+                          await api("/api/system/backups/remote/upload", {
+                            method: "POST",
+                            body: { filename: r.filename },
+                          });
+                          setTransfer((n) => n + 1);
+                          return { message: "The transfer has started" };
+                        })
+                      }
+                    >
+                      {t("Send outside")}
+                    </Button>
+                  )}
                   <Button
                     size="small"
                     color="error"
@@ -943,7 +989,7 @@ function Backups() {
                     onClick={() =>
                       setConfirm({
                         type: "delete",
-                        filename: r.filename,
+                        filenames: [r.filename],
                       })
                     }
                   >
@@ -969,16 +1015,21 @@ function Backups() {
               mb: 2,
             }}
           >
-            {text}
+            {serverMessage(text)}
           </Alert>
         ))}
+        {isAdmin && (
+          <Box sx={{ mb: 3 }}>
+            <OutsideCopies
+              key={transfer}
+              local={rows.map((r) => r.filename)}
+              onFetched={backups.refresh}
+            />
+          </Box>
+        )}
         <GridBox>
-          <Panel title={t("Local storage")}>
-            <KeyValues data={storage.data?.local} />
-          </Panel>
-          <Panel title={t("External copy")}>
-            <KeyValues data={storage.data?.external} />
-          </Panel>
+          <Disk title="On the caster" disk={storage.data?.local} />
+          <Disk title="Second disk" disk={storage.data?.external} />
         </GridBox>
       </Box>
       {confirm?.type === "restore" && (
@@ -997,7 +1048,11 @@ function Backups() {
           title={t("{0} backup?", [label(confirm.type)])}
           description={
             confirm.type === "delete"
-              ? t("This permanently deletes the selected archive.")
+              ? t(
+                  confirm.filenames.length > 1
+                    ? "This permanently deletes the selected archives."
+                    : "This permanently deletes the selected archive.",
+                )
               : t(
                   "Checks whether this archive can be read. Restoration performs additional checks before replacing any data.",
                 )
@@ -1010,7 +1065,9 @@ function Backups() {
             const result = await api(`/api/system/backups/${confirm.type}`, {
               method: "POST",
               body: {
-                filename: confirm.filename,
+                ...(confirm.filenames
+                  ? { filenames: confirm.filenames }
+                  : { filename: confirm.filename }),
                 ...(passphrase
                   ? {
                       passphrase,
@@ -1035,9 +1092,12 @@ function Backups() {
               bgcolor: "action.hover",
               borderRadius: 2,
               overflowWrap: "anywhere",
+              whiteSpace: "pre-wrap",
+              maxHeight: 220,
+              overflowY: "auto",
             }}
           >
-            {confirm.filename}
+            {(confirm.filenames || [confirm.filename]).join("\n")}
           </Typography>
         </Confirm>
       )}

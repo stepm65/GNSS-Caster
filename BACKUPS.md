@@ -37,6 +37,12 @@ tail -c +65 backup_….tar.gz.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 20
 
 This command does not check the HMAC.
 
+## Outside storage
+
+Each new encrypted archive can also be sent to S3-compatible storage, an SFTP server or a WebDAV folder (**System settings → Backup policy**). Plain archives never leave the caster. Settings are saved only after a real write, listing and removal of a small test file; the size of every sent copy is compared. A failed transfer is retried twice (30 and 120 seconds), does not spoil the local backup, and is reported in the cabinet and in Telegram. During an update, when the service is stopped, there is one attempt of at most two minutes.
+
+The caster removes only the copies it has sent itself, so several casters may share a folder. The SFTP server key is remembered at the first test and must not change afterwards. Credentials are kept in the main database and therefore also inside encrypted backups; give them access to this folder only. If the caster is lost, take an archive from the storage by hand and restore it as a file from the computer: the encryption passphrase is needed, so keep it separately.
+
 ## Validation and limits
 
 The server inspects a private frozen copy in a separate process. Archive extraction accepts only regular files/directories, fixed backup components and one root; it rejects links, traversal, duplicate paths, sparse files and files used as directories. Archived Python is treated as bytes. SQLite is read-only with trusted schema disabled. Configuration and metadata sizes are bounded.
