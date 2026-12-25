@@ -39,7 +39,7 @@ const explain = {
     "The caster adds a temporary TXT record on your DNS server (BIND, Knot, PowerDNS). Nothing has to be open from the Internet.",
   cloudflare:
     "The caster adds a temporary TXT record through the Cloudflare API. Nothing has to be open from the Internet.",
-  http: "Let's Encrypt opens port 80 of this caster from the Internet. Does not work for a cabinet that is available only inside your network or over VPN.",
+  http: "Let's Encrypt opens port 80 of this caster from the Internet. The port may be opened only for the time of the request.",
 };
 const stored = "A value is stored. Leave blank to keep it.";
 function schema(method, secrets) {
@@ -310,9 +310,22 @@ export default function Certificate({ tls }) {
           <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
             {t(
               "Renewed by itself: checked every night and replaced when fewer than 30 days are left.",
-            )}
+            )}{" "}
+            {data?.config?.method === "http" &&
+              t(
+                "Port 80 must be open from the Internet at that moment. If you open it only for the request, open it again when the caster reminds you.",
+              )}
           </Typography>
         )}
+        {tls.data?.cert_path === own &&
+          data?.config?.method === "http" &&
+          tls.data.certificate_info?.days_remaining < 30 && (
+            <Alert severity="warning" sx={{ mt: 2 }}>
+              {t(
+                "Time to renew: open port 80 to the caster and press “Get the certificate”.",
+              )}
+            </Alert>
+          )}
         {isAdmin &&
           tls.data?.tls_mode === "letsencrypt" &&
           tls.data?.cert_path !== own && (
@@ -378,6 +391,19 @@ export default function Certificate({ tls }) {
                 onChange={setValue}
                 disabled={running || action.busy}
               />
+              {value.method === "http" && (
+                <Box component="ol" sx={{ mt: 2, mb: 0, pl: 3 }}>
+                  {[
+                    "In public DNS the name must lead to your external address.",
+                    "On the router, forward external port 80 to port 80 of the caster. Port 443 is not needed.",
+                    "Run the check, then get the certificate. After that the forwarding can be removed.",
+                  ].map((line) => (
+                    <Typography component="li" variant="body2" key={line}>
+                      {t(line)}
+                    </Typography>
+                  ))}
+                </Box>
+              )}
               {value.method === "rfc2136" && (
                 <Box component="details" sx={{ mt: 2 }}>
                   <Typography component="summary" sx={{ cursor: "pointer" }}>

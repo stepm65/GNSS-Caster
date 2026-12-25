@@ -225,3 +225,31 @@ test("receiver console switches between RAW, NMEA, replies and RTCM", async ({
   await expect(output).toContainText("Base position");
   await axe(page);
 });
+
+test("the port 80 method explains the temporary forwarding", async ({
+  page,
+}) => {
+  await page.route("**/api/system/tls", (route) => {
+    const data = fixture("/api/system/tls");
+    data.tls_mode = "letsencrypt";
+    data.cert_path = "/etc/gnss-caster/tls/fullchain.pem";
+    data.certificate_info.days_remaining = 20;
+    return route.fulfill({ json: data });
+  });
+  await page.route("**/api/system/certificate", (route) => {
+    const data = fixture("/api/system/certificate");
+    data.config = {
+      domain: "caster.example.com",
+      method: "http",
+      email: "",
+      secrets_set: [],
+    };
+    return route.fulfill({ json: data });
+  });
+  await page.goto("/system_configuration");
+  await page.getByRole("tab", { name: "Certificates" }).click();
+  await expect(page.getByText(/forward external port 80/)).toBeVisible();
+  await expect(page.getByText(/Time to renew: open port 80/)).toBeVisible();
+  await expect(page.getByLabel(/DNS server address/)).toHaveCount(0);
+  await axe(page);
+});

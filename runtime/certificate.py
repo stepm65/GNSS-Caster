@@ -21,6 +21,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 DATABASE = Path('/opt/gnss-caster/instance/db.sqlite')
@@ -319,6 +320,25 @@ def http_answer(token, text):
     return path.unlink
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def check_own_answer(domain, token, text):
+    """Ask ourselves first: a mistake here must not use up attempts at Let's Encrypt."""
+    port = os.environ.get('GNSS_ACME_HTTP_PORT', '80')
+    request = urllib.request.Request(f'http://127.0.0.1:{port}/.well-known/acme-challenge/{token}', headers={'Host': domain})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    try:
+        with opener.open(request, timeout=10) as response:
+            if response.read(1000).decode('ascii', 'replace') == text:
+                return
+    except (OSError, ValueError):
+        pass
+    raise CertificateError('nginx on this caster does not give the answer on port 80; the port forwarding is not the cause')
+
+
 def obtain(config, staging, say):
     HOME.mkdir(mode=0o755, exist_ok=True)
     key = HOME / ('account-test.key' if staging else 'account.key')
@@ -347,6 +367,7 @@ def obtain(config, staging, say):
             if wanted == 'http-01':
                 say('proof', 'Preparing the answer on port 80')
                 undo.append(http_answer(challenge['token'], answer))
+                check_own_answer(config['domain'], challenge['token'], answer)
             else:
                 say('proof', 'Creating the DNS record')
                 value, name = b64(hashlib.sha256(answer.encode()).digest()), record_name(config)
@@ -434,6 +455,37 @@ def load():
     return check_config(json.loads(row[0])) if row and row[0] else None
 
 
+def warn_owner(config, left, reason):
+    """Tell about a failed renewal in Telegram, once a week: nobody watches a night job."""
+    mark = HOME / 'warned'
+    if mark.exists() and time.time() - mark.stat().st_mtime < 7 * 86400:
+        return
+    try:
+        with sqlite3.connect(DATABASE.as_uri() + '?mode=ro', uri=True, timeout=10) as db:
+            setting = {key: str(value or '').strip() for key, value in db.execute(
+                "SELECT key, value FROM system_setting WHERE key IN ('telegram_enabled', 'notify_service', "
+                "'telegram_language', 'telegram_bot_token', 'telegram_chat_id')")}
+        on = ('1', 'true', 'yes', 'on')
+        if setting.get('telegram_enabled', '').lower() not in on or setting.get('notify_service', '').lower() not in on:
+            return
+        days, by_port = max(0, int(left)), bool(config) and config['method'] == 'http'
+        if setting.get('telegram_language') == 'ru':
+            text = f'⚠️ Сертификат кабинета не продлён, осталось дней: {days}.\n' + (
+                'Откройте порт 80 на кастер и нажмите «Получить сертификат» (Системные настройки → Сертификаты).'
+                if by_port else 'Подробности: Системные настройки → Сертификаты.') + f'\n{reason}'
+        else:
+            text = f'⚠️ The cabinet certificate was not renewed, days left: {days}.\n' + (
+                'Open port 80 to the caster and press "Get the certificate" (System settings → Certificates).'
+                if by_port else 'Details: System settings → Certificates.') + f'\n{reason}'
+        body = urllib.parse.urlencode({'chat_id': setting['telegram_chat_id'], 'text': text}).encode()
+        api = os.environ.get('GNSS_TELEGRAM_API', 'https://api.telegram.org')
+        with urllib.request.urlopen(f"{api}/bot{setting['telegram_bot_token']}/sendMessage", body, timeout=20):
+            mark.touch()
+            os.utime(mark)
+    except (OSError, ValueError, KeyError, sqlite3.Error):
+        print('The warning about the certificate was not sent to Telegram')
+
+
 def main(arguments):
     import fcntl
     if arguments not in (['issue'], ['test'], ['renew']):
@@ -454,6 +506,7 @@ def main(arguments):
         state.update(step=step, message=message, updated_at=int(time.time()))
         replace(HOME / 'state.json', json.dumps(state).encode(), 0o644)
 
+    config = None
     try:
         say('settings', 'Reading the settings')
         config = load()
@@ -472,6 +525,8 @@ def main(arguments):
         state.update(status='failed', finished_at=int(time.time()))
         say(state.get('step', 'settings'), text)
         print(text)
+        if action == 'renew':
+            warn_owner(config, left, text)
         return 1
 
 

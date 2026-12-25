@@ -1093,7 +1093,6 @@
   "Last sent: {0}": "Последняя отправка: {0}",
   "Let's Encrypt": "Let's Encrypt",
   "Let's Encrypt is checking the name": "Let's Encrypt проверяет имя",
-  "Let's Encrypt opens port 80 of this caster from the Internet. Does not work for a cabinet that is available only inside your network or over VPN.": "Let's Encrypt обращается из интернета к порту 80 этого кастера. Не подойдёт, если кабинет доступен только из внутренней сети или через VPN.",
   "Message types": "Типы сообщений",
   "NMEA": "NMEA",
   "New Let's Encrypt certificate": "Новый сертификат Let's Encrypt",
@@ -1245,5 +1244,12 @@
   "Second copy path \"{0}\" is not writable.": "В папку второй копии «{0}» нельзя записывать.",
   "Domain name": "Доменное имя",
   "Trial check": "Проверка без выпуска",
-  "Correction messages of the receiver with a correct checksum.": "Сообщения с поправками от приёмника, у которых сошлась контрольная сумма."
+  "Correction messages of the receiver with a correct checksum.": "Сообщения с поправками от приёмника, у которых сошлась контрольная сумма.",
+  "Let's Encrypt opens port 80 of this caster from the Internet. The port may be opened only for the time of the request.": "Let's Encrypt обращается из интернета к порту 80 этого кастера. Порт можно открыть только на время запроса.",
+  "Port 80 must be open from the Internet at that moment. If you open it only for the request, open it again when the caster reminds you.": "В этот момент порт 80 должен быть открыт из интернета. Если вы открываете его только на время запроса, откройте снова, когда кастер напомнит.",
+  "Time to renew: open port 80 to the caster and press “Get the certificate”.": "Пора продлить: откройте порт 80 на кастер и нажмите «Получить сертификат».",
+  "In public DNS the name must lead to your external address.": "В публичном DNS имя должно вести на ваш внешний адрес.",
+  "On the router, forward external port 80 to port 80 of the caster. Port 443 is not needed.": "На роутере пробросьте внешний порт 80 на порт 80 кастера. Порт 443 не нужен.",
+  "Run the check, then get the certificate. After that the forwarding can be removed.": "Запустите проверку, затем получите сертификат. После этого проброс можно убрать.",
+  "nginx on this caster does not give the answer on port 80; the port forwarding is not the cause": "nginx на самом кастере не отдаёт ответ на порту 80, проброс порта здесь ни при чём"
 }

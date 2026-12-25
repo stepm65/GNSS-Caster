@@ -137,6 +137,45 @@ class CertificateTests(unittest.TestCase):
                     self.assertEqual(cert.main(['renew']), 1 if due else 0)
                     self.assertEqual(load.called, due)
 
+    def test_failed_renewal_is_reported_once_a_week(self):
+        import http.server
+        import sqlite3
+        from urllib.parse import parse_qs
+        got = []
+
+        class Telegram(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                got.append(parse_qs(self.rfile.read(int(self.headers['Content-Length'])).decode())['text'][0])
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(('127.0.0.1', 0), Telegram)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            db = sqlite3.connect(home / 'db')
+            self.addCleanup(db.close)
+            db.execute('CREATE TABLE system_setting (key TEXT, value TEXT)')
+            db.executemany('INSERT INTO system_setting VALUES (?, ?)', [
+                ('telegram_enabled', 'false'), ('notify_service', 'true'), ('telegram_language', 'ru'),
+                ('telegram_bot_token', '1:a'), ('telegram_chat_id', '5')])
+            db.commit()
+            with mock.patch.multiple(cert, HOME=home, DATABASE=home / 'db'), mock.patch.dict(
+                    'os.environ', GNSS_TELEGRAM_API=f'http://127.0.0.1:{server.server_port}', no_proxy='*'):
+                cert.warn_owner({'method': 'http'}, 12.7, 'why')
+                self.assertEqual(got, [])
+                db.execute("UPDATE system_setting SET value = 'true' WHERE key = 'telegram_enabled'")
+                db.commit()
+                cert.warn_owner({'method': 'http'}, 12.7, 'why')
+                cert.warn_owner({'method': 'http'}, 11.7, 'why')
+        self.assertEqual(len(got), 1)
+        self.assertRegex(got[0], '(?s)осталось дней: 12.*порт 80.*why')
+
     def test_broker_passes_only_the_kind_of_the_request(self):
         unit = 'gnss-caster-certificate-issue-1766640000-0a1b.service'
         ask = lambda *args: broker.validate_request({'version': 1, 'args': list(args)})[0]
