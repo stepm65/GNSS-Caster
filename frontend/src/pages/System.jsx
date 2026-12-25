@@ -448,7 +448,14 @@ function SystemSettings() {
   const { isAdmin } = useContext(Session),
     settings = useResource("/api/system/settings", 0),
     tls = useResource("/api/system/tls", 0),
-    [tab, setTab] = useState(0),
+    [tab, setTab] = useState(() => {
+      const wanted = new URLSearchParams(location.search).get("tab");
+      return wanted === "backup"
+        ? groups.length
+        : wanted === "certificates"
+          ? groups.length + 1
+          : 0;
+    }),
     [confirm, setConfirm] = useState(null),
     action = useAction();
   return (

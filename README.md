@@ -2,7 +2,7 @@
 
 NTRIP caster and receiver management for Raspberry Pi and Linux, with an English/Russian React + Material UI web cabinet.
 
-**Current source version: 3.10.0** (outside storage for backups, Let's Encrypt certificates and receiver console filters, see [changes](CHANGES.md); not yet checked on the device). Version 3.4.1 was upgraded and checked on the reference Raspberry Pi 4 on 2026-11-04, with the base station switched off. Settings preservation, web services and isolated authentication/upload checks passed; live corrections, restore/rollback and web-driven release installation still require hardware validation. See the [repair validation record](REPAIR_TEST_PLAN.md), [implementation progress](IMPLEMENTATION.md), [product review](PRODUCT_REVIEW.md) and [3.3.0 local validation](validation/audit/REPORT.md).
+**Current source version: 3.11.0** (readable event journal, see [changes](CHANGES.md); not yet checked on the device). Version 3.4.1 was upgraded and checked on the reference Raspberry Pi 4 on 2026-11-04, with the base station switched off. Settings preservation, web services and isolated authentication/upload checks passed; live corrections, restore/rollback and web-driven release installation still require hardware validation. See the [repair validation record](REPAIR_TEST_PLAN.md), [implementation progress](IMPLEMENTATION.md), [product review](PRODUCT_REVIEW.md) and [3.3.0 local validation](validation/audit/REPORT.md).
 
 ![GNSS Caster overview with sample data](validation/ui/overview-desktop.png)
 
@@ -11,7 +11,7 @@ NTRIP caster and receiver management for Raspberry Pi and Linux, with an English
 - RTCM3 corrections over NTRIP, mountpoints, rover credentials and connection limits.
 - Bluetooth/BLE and serial receiver configuration, status, console and command history.
 - Base coordinates, site points, receiver configuration versions and RTCM presets.
-- Separate overview, diagnostics and event-log pages.
+- Separate overview and diagnostics pages, and an event journal with plain descriptions, advice, joined repeats and search over all records.
 - Backup creation, file upload, verification, download and explicitly confirmed data restore, including encrypted archives; web restoration keeps the installed application code and checks schema/version compatibility before stopping the service. See [backup inspection and recovery](BACKUPS.md).
 - Encrypted copies in S3, SFTP or WebDAV storage, and Let's Encrypt certificates requested from the cabinet, also for a cabinet that is not reachable from the Internet (DNS check).
 - Accounts, roles, two-factor authentication and API tokens.

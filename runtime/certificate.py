@@ -153,7 +153,8 @@ def dns_update(config, name, value, remove=False):
     ident = secrets.randbelow(65536)
     data = bytes([len(value)]) + value.encode()
     # One value is added or removed: records of others under the name stay.
-    record = encode_name(name) + struct.pack('!HHIH', 16, 254 if remove else 1, 0 if remove else 60, len(data)) + data
+    # It lives for a second: a resolver must not offer it to the next request.
+    record = encode_name(name) + struct.pack('!HHIH', 16, 254 if remove else 1, 0 if remove else 1, len(data)) + data
     body = encode_name(config['zone']) + struct.pack('!HH', 6, 1) + record
     message = struct.pack('!6H', ident, 0x2800, 1, 0, 1, 0) + body
     key, algorithm = encode_name(config['key_name']), encode_name(config['algorithm'])
