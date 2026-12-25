@@ -25,6 +25,12 @@ class PackagingConsistencyTests(unittest.TestCase):
         (self.root / 'base.html').write_text('<script src="__ENTRY__"></script>')
         self.source = "repair_installed_template_from_installer() {\n}\ncat > $APP/web/templates/base.html << 'EOF'\nold\nEOF\n"
 
+    def test_installed_page_names_the_parts_of_its_entry(self):
+        source = (ROOT / 'gnss-caster-install.sh').read_text(encoding='utf-8')
+        page = source.split("cat > $APP/web/templates/base.html << 'EOF'\n", 1)[1].split('\nEOF\n', 1)[0]
+        self.assertNotIn('__', page.split('<body>')[0].replace('__ENTRY__', '__'))
+        self.assertEqual(page.count('rel="modulepreload" href="/static/ui/assets/'), 2)
+
     def test_stale_asset_and_stale_template_are_both_detected(self):
         source, _ = embed.render(self.source, self.root, self.root)
         self.assertEqual(embed.semantic_source(source), embed.semantic_source(embed.render(source, self.root, self.root)[0]))

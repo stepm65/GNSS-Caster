@@ -69,6 +69,15 @@ PYTHON_REACT_ASSETS
     return block, entry
 
 
+def preload(dist):
+    """Name the parts of the entry in the page: otherwise a browser learns about
+    them only after it has downloaded and read the entry itself."""
+    manifest = json.loads((dist / '.vite' / 'manifest.json').read_text(encoding='utf-8'))
+    entry = manifest['src/main.jsx']
+    return '\n'.join(f'  <link rel="modulepreload" href="/static/ui/{manifest[name]["file"]}">'
+                     for name in entry.get('imports', []))
+
+
 def render(source, dist, templates_dir):
     block, entry = build_block(dist)
     if START in source:
@@ -78,7 +87,7 @@ def render(source, dist, templates_dir):
     else:
         marker = 'repair_installed_template_from_installer() {'
         source = source.replace(marker, block + '\n' + marker, 1)
-    base = (templates_dir / 'base.html').read_text(encoding='utf-8').replace('__ENTRY__', entry).rstrip()
+    base = (templates_dir / 'base.html').read_text(encoding='utf-8').replace('__ENTRY__', entry).replace('__PRELOAD__', preload(dist)).rstrip()
     templates = ['base', 'dashboard', 'base_stations', 'station_detail', 'rovers', 'mountpoints', 'rtcm_settings', 'system_configuration', 'user_settings', 'logs', 'login', 'login_2fa', 'error', '404', '500', 'diagnostics', 'backups']
     for name in templates:
         content = base if name == 'base' else ("{% set error_page = true %}\n" if name in ('error', '404', '500') else '') + '{% include "base.html" %}'

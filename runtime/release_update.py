@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import shutil
 import signal
 import sqlite3
@@ -26,6 +27,8 @@ API = f'https://api.github.com/repos/{REPO}/releases'
 BASE = Path('/opt/gnss-caster')
 STORE = Path('/var/lib/gnss-caster-updates')
 UNIT = 'gnss-caster-release-update.service'
+# Served by nginx while the cabinet itself is stopped by the installer.
+PROGRESS = Path('/run/gnss-caster-update')
 MAX_ASSET = 20 * 1024 * 1024
 MAX_JSON = 1024 * 1024
 SIGNATURE = 'gnss-caster-install.sh.sigstore.json'
@@ -350,8 +353,11 @@ def start(tag, digest):
         run(['/usr/bin/systemctl', 'stop', UNIT], capture_output=True, timeout=15)
         run(['/usr/bin/systemctl', 'reset-failed', UNIT], capture_output=True, timeout=15)
         state = {'status': 'queued', 'tag': tag, 'sha256': digest, 'previous_version': current_version(),
-                 'started_at': int(time.time()), 'boot_id': boot_id(), 'message': 'Update queued'}
+                 'started_at': int(time.time()), 'boot_id': boot_id(), 'message': 'Update queued',
+                 'progress_id': secrets.token_hex(16)}
+        forget_progress()
         write_json('state.json', state)
+        publish(state)
         try:
             # Without --no-block a oneshot unit is waited for to its end. The
             # installer stops the web service meanwhile, so the browser got a
@@ -393,6 +399,69 @@ def install_asset(candidate, content):
     return path
 
 
+def publish(state):
+    """Let the page follow an update during which the cabinet does not run.
+
+    Only stages and times are written. The name of the file is a secret given to
+    the administrator who started the update. A failure here changes nothing.
+    """
+    name = state.get('progress_id')
+    if not re.fullmatch(r'[0-9a-f]{32}', str(name)):
+        return
+    try:
+        PROGRESS.mkdir(mode=0o711, exist_ok=True)
+        info = PROGRESS.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid():
+            return
+        os.chmod(PROGRESS, 0o711)
+        data = {key: state.get(key) for key in ('tag', 'previous_version', 'status', 'message', 'step', 'steps',
+                                                'detail', 'started_at', 'finished_at')}
+        temporary = PROGRESS / f'.{name}'
+        temporary.write_text(json.dumps(dict(data, updated_at=int(time.time()))), encoding='utf-8')
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, PROGRESS / f'{name}.json')
+    except OSError:
+        pass
+
+
+def forget_progress():
+    try:
+        for path in PROGRESS.glob('*'):
+            path.unlink()
+    except OSError:
+        pass
+
+
+def save_state(state):
+    """Write the state and keep the list of stages with their times."""
+    now = int(time.time())
+    steps = state.setdefault('steps', [])
+    step = state.get('phase', 'snapshot') if state.get('status') == 'installing' else state.get('step')
+    ended = state.get('status') not in BUSY
+    if steps and not steps[-1].get('finished_at') and (ended or steps[-1]['name'] != step):
+        steps[-1]['finished_at'] = now
+    if not ended and step and (not steps or steps[-1]['name'] != step):
+        steps.append({'name': step, 'started_at': now})
+    state['step'] = step
+    write_json('state.json', state)
+    publish(state)
+
+
+def last_log():
+    """The end of the log of the latest update, for the administrator's page."""
+    log = STORE / 'maintenance.log'
+    if not log.exists():
+        return {'lines': []}
+    with log.open('rb') as handle:
+        handle.seek(max(0, log.stat().st_size - 40000))
+        text = handle.read().decode('utf-8', 'replace')
+    return {'lines': [line[:400] for line in text.splitlines()[-200:]]}
+
+
+DETAILS = (r'Requirement already satisfied: ([\w.-]+==[\w.]+)', r'(?:Collecting|Downloading) ([\w.=-]+)',
+           r'Refreshing installed (?:app file|template) from installer: ([\w./-]+)')
+
+
 def record_installer_progress(line, state):
     """Keep recovery coordinates while repair runs, not only after its exit."""
     snapshot = re.fullmatch(r'Rollback snapshot created: (/var/backups/gnss-caster/rollback-[^\s/]+)', line)
@@ -402,8 +471,13 @@ def record_installer_progress(line, state):
         name = line.removeprefix('GNSS maintenance stage: ')
         if name in STAGE_TIMEOUTS:
             state['phase'] = name
+            state.pop('detail', None)
     if line == 'Rollback completed; previous service state restored.':
         state['rollback_confirmed'] = True
+    for pattern in DETAILS:
+        found = re.match(pattern, line)
+        if found:
+            state['detail'] = found[1][:80]
 
 
 def run_installation(arguments, *, stdout, pass_fds, state):
@@ -445,10 +519,13 @@ def run_installation(arguments, *, stdout, pass_fds, state):
                 lines = (partial + chunk).split('\n')
                 partial = lines.pop()[-65536:]
                 coordinates = (state.get('snapshot'), state.get('phase'), state.get('rollback_confirmed'))
+                detail = state.get('detail')
                 for line in lines:
                     record_installer_progress(line.strip(), state)
                 if coordinates != (state.get('snapshot'), state.get('phase'), state.get('rollback_confirmed')):
-                    write_json('state.json', state)
+                    save_state(state)
+                elif detail != state.get('detail'):
+                    publish(state)  # In memory only: no write to the SD card.
                 now = time.monotonic()
                 next_phase = state.get('phase', phase)
                 if next_phase != phase:
@@ -467,20 +544,20 @@ def run_installation(arguments, *, stdout, pass_fds, state):
                     state['stop_reason'] = requested[0]
                     state['stop_requested_at'] = int(time.time())
                     state['message'] = 'Stopping update; waiting for rollback'
-                    write_json('state.json', state)
+                    save_state(state)
                     # A rollback triggered by repair itself must not be interrupted.
                     if phase != 'rollback':
                         terminate_group(signal.SIGTERM)
                     stopping_at = now
                 if stopping_at is not None and now - stopping_at >= ROLLBACK_TIMEOUT:
                     state['termination_escalated'] = True
-                    write_json('state.json', state)
+                    save_state(state)
                     terminate_group(signal.SIGKILL)
                     process.wait(timeout=30)
                     raise UpdateError('Update could not stop safely; inspect the recovery snapshot')
                 if now - last_heartbeat >= HEARTBEAT_SECONDS:
                     state['heartbeat_at'] = int(time.time())
-                    write_json('state.json', state)
+                    save_state(state)
                     last_heartbeat = now
                 try:
                     process.wait(timeout=1)
@@ -526,9 +603,9 @@ def worker(tag, digest):
     if not state or state.get('tag') != tag or state.get('sha256') != digest or state['status'] != 'queued':
         raise UpdateError('No matching update request')
 
-    def stage(name, message):
-        state.update(status=name, message=message)
-        write_json('state.json', state)
+    def stage(name, message, step=None):
+        state.update(status=name, message=message, step=step or name)
+        save_state(state)
 
     try:
         with lock(Path('/run/gnss-caster-maintenance.lock')) as maintenance_fd, packages_idle():
@@ -541,8 +618,9 @@ def worker(tag, digest):
             if active_rovers():
                 raise UpdateError('Disconnect all rovers before updating')
             preflight_space()
-            stage('downloading', 'Downloading and verifying installer')
+            stage('downloading', 'Downloading the release')
             path = install_asset(candidate, fetch_patiently(candidate['download_url'], MAX_ASSET))
+            stage('downloading', 'Checking the signature of the release', 'verifying')
             verify_signature(path, tag)
             syntax = run(['/bin/bash', '-n', str(path)], capture_output=True, timeout=15)
             if syntax.returncode:
@@ -582,7 +660,7 @@ def worker(tag, digest):
         stage('interrupted' if state.get('termination_escalated') else 'failed', message)
     finally:
         state['finished_at'] = int(time.time())
-        write_json('state.json', state)
+        save_state(state)
     return state
 
 
@@ -596,6 +674,8 @@ def main():
         result = check()
     elif args == ['status']:
         result = status()
+    elif args == ['log']:
+        result = last_log()
     elif len(args) == 3 and args[0] == 'start':
         result = start(*args[1:])
     elif len(args) == 3 and args[0] == 'worker':

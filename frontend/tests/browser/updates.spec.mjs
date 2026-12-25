@@ -183,6 +183,100 @@ test("status survives reload, disconnection and confirmed rollback", async ({
   await expect(page.getByText(/Rollback snapshot:/)).toBeVisible();
 });
 
+const ID = "c".repeat(32);
+const running = (extra = {}) => ({
+  status: "installing",
+  tag: "v3.4.0",
+  started_at: 1792000100,
+  message: "Installing; web interface may reconnect",
+  progress_id: ID,
+  steps: [
+    { name: "checking", started_at: 1792000100, finished_at: 1792000103 },
+    { name: "downloading", started_at: 1792000103, finished_at: 1792000110 },
+    { name: "verifying", started_at: 1792000110, finished_at: 1792000112 },
+    { name: "snapshot", started_at: 1792000112 },
+  ],
+  updated_at: 1792000115,
+  ...extra,
+});
+
+test("stages stay visible while the cabinet is stopped and the page reloads at the end", async ({
+  page,
+}) => {
+  const state = status();
+  state.job = running();
+  const live = running();
+  await page.route(`**/update-progress/${ID}.json`, (route) =>
+    route.fulfill({ json: live }),
+  );
+  await open(page, state);
+  const progress = page.getByRole("region", { name: "Update progress" });
+  await expect(progress.getByText("Updating to v3.4.0")).toBeVisible();
+  await page.unroute("**/api/system/updates/status");
+  await page.route("**/api/system/updates/status", (route) =>
+    route.fulfill({ status: 502, contentType: "text/html", body: "Bad" }),
+  );
+  live.steps[3].finished_at = 1792000130;
+  live.steps.push({ name: "dependencies", started_at: 1792000130 });
+  live.detail = "flask==3.1.3";
+  live.updated_at = 1792000131;
+  await expect(progress.getByText("flask==3.1.3")).toBeVisible();
+  await expect(progress.getByText("0:18")).toBeVisible();
+  await expect(progress.getByText(/The cabinet is stopped/)).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(page.getByText(/unexpected response/)).toHaveCount(0);
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+    .analyze();
+  expect(results.violations.map((v) => v.nodes[0].html)).toEqual([]);
+
+  live.steps[4].finished_at = 1792000140;
+  const finished = {
+    ...live,
+    status: "succeeded",
+    message: "Update installed successfully; reload the page",
+    finished_at: 1792000190,
+  };
+  Object.assign(live, finished);
+  await page.unroute("**/api/system/updates/status");
+  state.job = finished;
+  await page.route("**/api/system/updates/status", (route) =>
+    route.fulfill({ json: state }),
+  );
+  await expect(page.getByText(/The page will reload by itself/)).toBeVisible({
+    timeout: 15000,
+  });
+  await page.waitForEvent("load");
+  // A finished update found on opening must not reload the page for ever.
+  await page.getByRole("tab", { name: "Updates", exact: true }).click();
+  await expect(page.getByText("Last update: v3.4.0")).toBeVisible();
+  await expect(page.getByText(/The page will reload by itself/)).toHaveCount(0);
+});
+
+test("a failed update shows where it stopped and its log", async ({ page }) => {
+  const state = status();
+  state.job = running({
+    status: "rolled_back",
+    message: "Update failed; previous version restored",
+    finished_at: 1792000160,
+  });
+  state.job.steps[3].finished_at = 1792000140;
+  state.job.steps.push({
+    name: "rollback",
+    started_at: 1792000140,
+    finished_at: 1792000160,
+  });
+  await page.route("**/api/system/updates/log", (route) =>
+    route.fulfill({ json: { lines: ["<b>why it failed</b>"] } }),
+  );
+  await open(page, state);
+  await expect(page.getByText("The update stopped here")).toBeVisible();
+  await expect(page.getByText("Restoring the previous version")).toBeVisible();
+  await page.getByRole("button", { name: "Show the log" }).click();
+  await expect(page.getByText("<b>why it failed</b>")).toBeVisible();
+});
+
 test("release checks are explicit and non-admins cannot open updates", async ({
   page,
 }) => {

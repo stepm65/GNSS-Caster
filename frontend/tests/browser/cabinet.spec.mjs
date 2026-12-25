@@ -26,7 +26,7 @@ for (const [path, title] of pages)
     await expect(
       page.getByRole("heading", { name: title, exact: true }),
     ).toBeVisible();
-    await expect(page.getByText("Loading GNSS Caster…")).toHaveCount(0);
+    await expect(page.locator(".boot")).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 

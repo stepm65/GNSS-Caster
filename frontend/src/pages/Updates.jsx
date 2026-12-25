@@ -16,8 +16,7 @@ import { api } from "../api";
 import { useAction, useResource } from "../hooks";
 import { Notice, Panel, date } from "../components";
 import { t } from "../i18n";
-
-const busyStates = ["queued", "checking", "downloading", "installing"];
+import { UpdateProgress, busyStates, useLiveJob } from "./UpdateProgress";
 
 export default function Updates() {
   const resource = useResource("/api/system/updates/status", 5000);
@@ -26,14 +25,22 @@ export default function Updates() {
   const [password, setPassword] = useState("");
   const [word, setWord] = useState("");
   const [accepted, setAccepted] = useState(null);
-  const job = resource.data?.job || { status: "idle" };
+  const known = resource.data?.job || { status: "idle" };
+  const job = useLiveJob(
+    accepted && !(known.started_at >= accepted.started_at) ? accepted : known,
+  );
   const release = resource.data?.release;
   const candidate = release?.candidate;
   const recovery = resource.data?.recovery || [];
-  const active = Boolean(accepted) || busyStates.includes(job.status);
+  const active = busyStates.includes(job.status);
   useEffect(() => {
-    if (accepted && job.started_at >= accepted.started_at) setAccepted(null);
-  }, [accepted, job.started_at]);
+    if (accepted && known.started_at >= accepted.started_at) setAccepted(null);
+  }, [accepted, known.started_at]);
+  // Do not wait for the next poll when the installer has just finished.
+  const { refresh } = resource;
+  useEffect(() => {
+    if (job.finished_at && busyStates.includes(known.status)) refresh();
+  }, [job.finished_at, known.status, refresh]);
   const close = () => {
     if (action.busy) return;
     setConfirmation(false);
@@ -48,7 +55,7 @@ export default function Updates() {
       )}
     >
       <Notice value={action.notice} />
-      {resource.error && (
+      {resource.error && !(active && job.steps) && (
         <Alert severity="warning" sx={{ mb: 2 }}>
           {active
             ? t(
@@ -77,12 +84,21 @@ export default function Updates() {
         {recovery.map((item) => (
           <Alert severity="warning" key={item.id}>
             <Typography>
-              {t("Unfinished maintenance needs local recovery before another update. Snapshot: {0}.", [item.id])}
+              {t(
+                "Unfinished maintenance needs local recovery before another update. Snapshot: {0}.",
+                [item.id],
+              )}
             </Typography>
             <Typography variant="body2" sx={{ mt: 1 }}>
-              {t("An administrator must inspect the journal over SSH. Recovery checks the saved files before restoring them.")}
+              {t(
+                "An administrator must inspect the journal over SSH. Recovery checks the saved files before restoring them.",
+              )}
             </Typography>
-            <Typography component="pre" variant="body2" sx={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+            <Typography
+              component="pre"
+              variant="body2"
+              sx={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+            >
               {item.recovery_command}
             </Typography>
           </Alert>
@@ -151,7 +167,12 @@ export default function Updates() {
               <Box>
                 <Button
                   variant="contained"
-                  disabled={active || action.busy || Boolean(resource.error) || recovery.length > 0}
+                  disabled={
+                    active ||
+                    action.busy ||
+                    Boolean(resource.error) ||
+                    recovery.length > 0
+                  }
                   onClick={() => {
                     action.setNotice(null);
                     setConfirmation(true);
@@ -163,7 +184,10 @@ export default function Updates() {
             )}
           </>
         )}
-        {(active || job.status !== "idle") && (
+        {job.status !== "idle" && (job.progress_id || job.steps) && (
+          <UpdateProgress job={job} offline={Boolean(resource.error)} />
+        )}
+        {job.status !== "idle" && !job.progress_id && !job.steps && (
           <Alert
             severity={
               active
@@ -173,9 +197,7 @@ export default function Updates() {
                   : "warning"
             }
           >
-            <Typography>
-              {t(accepted?.message || job.message || "Update queued")}
-            </Typography>
+            <Typography>{t(job.message || "Update queued")}</Typography>
             {active && (
               <LinearProgress
                 aria-label={t("Update progress")}

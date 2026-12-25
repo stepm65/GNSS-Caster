@@ -29,7 +29,7 @@ client = module('maintenance_client')
 class PolicyTests(unittest.TestCase):
     def test_allowlist_covers_current_callers(self):
         for args in [
-            ['ping'], ['check-maintenance'], ['release-check'], ['release-status'], ['release-install', 'v3.4.0', 'a'*64],
+            ['ping'], ['check-maintenance'], ['release-check'], ['release-status'], ['release-log'], ['release-install', 'v3.4.0', 'a'*64],
             ['rfkill-unblock-bluetooth'], ['systemctl-is-active', 'bluetooth'], ['systemctl-start','bluetooth'],
             ['rfcomm-bind','1','AA:BB:CC:DD:EE:FF','30'], ['rfcomm-release','1'],
             ['read-rssi','AA:BB:CC:DD:EE:FF'], ['recover-bluetooth'], ['recover-bluetooth-deep'],
