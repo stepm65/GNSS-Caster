@@ -3,6 +3,7 @@ import Updates from "./Updates";
 import RestoreBackup from "./RestoreBackup";
 import BackupRules, { OutsideCopies } from "./BackupRules";
 import Certificate from "./Certificate";
+import JournalForward from "./JournalForward";
 import React, { useContext, useEffect, useRef, useState } from "react";
 import {
   Alert,
@@ -49,11 +50,6 @@ const groups = [
         required: true,
       }),
       field("bluetooth_name"),
-      field("log_retention", "number", {
-        label: "Log retention (days)",
-        min: 1,
-        max: 365,
-      }),
       field("gnss_time_sync", "boolean", {
         label: "Synchronize time from GNSS",
       }),
@@ -123,6 +119,8 @@ const groups = [
             .replace(/\b\w/g, (c) => c.toUpperCase()),
         }),
       ),
+      field("notify_security", "boolean", { label: "Password guessing" }),
+      field("notify_journal", "boolean", { label: "Other errors" }),
     ],
   },
   {
@@ -140,6 +138,24 @@ const groups = [
       }),
       field("heartbeat_requires_corrections", "boolean", {
         label: "Call it only while every station sends corrections",
+      }),
+    ],
+  },
+  {
+    name: "Journal",
+    caption: "How long to keep the entries of the event journal.",
+    fields: [
+      field("log_retention", "number", {
+        label: "Keep connections and events for (days)",
+        min: 1,
+        max: 365,
+        help: "Receivers, stations and rovers. The same period applies to log files.",
+      }),
+      field("audit_retention", "number", {
+        label: "Keep actions of people for (days)",
+        min: 1,
+        max: 3650,
+        help: "Sign-ins, changes of settings, backups and certificates.",
       }),
     ],
   },
@@ -454,7 +470,9 @@ function SystemSettings() {
         ? groups.length
         : wanted === "certificates"
           ? groups.length + 1
-          : 0;
+          : wanted === "journal"
+            ? groups.findIndex((group) => group.name === "Journal")
+            : 0;
     }),
     [confirm, setConfirm] = useState(null),
     action = useAction();
@@ -503,6 +521,11 @@ function SystemSettings() {
           settings={settings.data}
           onSaved={settings.refresh}
         />
+      )}
+      {groups[tab]?.name === "Journal" && (
+        <Box sx={{ mt: 3 }}>
+          <JournalForward />
+        </Box>
       )}
       {tab === groups.length && settings.data && (
         <BackupRules

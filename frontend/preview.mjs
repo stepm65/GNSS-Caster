@@ -45,7 +45,7 @@ createServer(async (req, res) => {
       );
       return;
     }
-    const data = fixture(url.pathname);
+    const data = fixture(url.pathname + url.search);
     if (data === undefined) {
       res.writeHead(404);
       res.end(JSON.stringify({ error: "Preview endpoint not configured" }));
@@ -58,7 +58,7 @@ createServer(async (req, res) => {
     username: "admin",
     userId: 1,
     role: url.searchParams.get("role") || "admin",
-    version: "3.11.0",
+    version: "3.12.0",
     preview: true,
     messages: [],
     error: null,

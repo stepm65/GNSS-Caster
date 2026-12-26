@@ -1,5 +1,5 @@
 import { t, getLocale, serverMessage } from "../i18n";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   Box,
@@ -102,13 +102,21 @@ const clock = (at) =>
 const sameDay = (a, b) =>
   new Date(a * 1000).toDateString() === new Date(b * 1000).toDateString();
 
-function Entry({ entry }) {
+function Entry({ entry, fresh }) {
   const [open, setOpen] = useState(false);
   const many = entry.count > 1;
   return (
     <Box
       component="li"
-      sx={{ borderTop: "1px solid", borderColor: "divider", py: 0.5 }}
+      sx={{
+        borderTop: "1px solid",
+        borderColor: "divider",
+        py: 0.5,
+        "@keyframes arrived": { from: { backgroundColor: "action.selected" } },
+        "@media (prefers-reduced-motion: no-preference)": {
+          animation: fresh ? "arrived 2.5s ease-out" : undefined,
+        },
+      }}
     >
       <Button
         fullWidth
@@ -238,6 +246,10 @@ export default function Journal() {
     [query, setQuery] = useState(""),
     [now, setNow] = useState(() => Math.floor(Date.now() / 1000)),
     [older, setOlder] = useState({ items: [], more: null }),
+    [paused, setPaused] = useState(false),
+    [fresh, setFresh] = useState([]),
+    [held, setHeld] = useState([]),
+    [lost, setLost] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(null);
   useEffect(() => {
@@ -247,23 +259,72 @@ export default function Journal() {
   }, [query]);
   function change(value) {
     setNow(Math.floor(Date.now() / 1000));
-    setOlder({ items: [], more: null });
-    setError(null);
+    startOver();
     setFilter((old) => ({ ...old, ...value }));
   }
+  function startOver() {
+    setOlder({ items: [], more: null });
+    setFresh([]);
+    setHeld([]);
+    setError(null);
+  }
   const params = useMemo(() => build(filter, now), [filter, now]),
-    resource = useResource(`/api/logs/page?${params}&limit=200`),
+    resource = useResource(`/api/logs/page?${params}&limit=200`, 0),
     summary = useResource("/api/logs/summary", 60000),
     data = resource.data,
     sum = summary.data;
+  // The feed asks only for entries newer than the last one it has seen.
+  const live = !(filter.period === "dates" && filter.to),
+    pausedNow = useRef(false);
+  pausedNow.current = paused;
+  useEffect(() => {
+    if (!data || !live) return;
+    let active = true,
+      timer,
+      last = data.newest;
+    async function look() {
+      let wait = 3000;
+      if (!document.hidden)
+        try {
+          const page = await api(
+            `/api/logs/page?${params}&limit=200&after=${last}`,
+            { background: true },
+          );
+          if (!active) return;
+          setLost(false);
+          if (page.items.length) {
+            last = page.items[0].id;
+            const add = (old) => [...page.items, ...old].slice(0, 1000);
+            (pausedNow.current ? setHeld : setFresh)(add);
+            if (page.more) wait = 300;
+          }
+        } catch (problem) {
+          if (!active || problem.status === 401) return;
+          setLost(true);
+          wait = 10000;
+        }
+      if (active) timer = setTimeout(look, wait);
+    }
+    timer = setTimeout(look, 3000);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [data, params, live]);
+  function proceed() {
+    setFresh((old) => [...held, ...old].slice(0, 1000));
+    setHeld([]);
+    setPaused(false);
+  }
   const rows = useMemo(() => {
     const known = new Map();
-    for (const row of [...(data?.items || []), ...older.items])
+    for (const row of [...fresh, ...(data?.items || []), ...older.items])
       known.set(row.id, row);
     return [...known.values()].sort(
       (a, b) => b.timestamp - a.timestamp || b.id - a.id,
     );
-  }, [data, older]);
+  }, [data, older, fresh]);
+  const newest = useMemo(() => new Set(fresh.map((row) => row.id)), [fresh]);
   const entries = useMemo(() => group(rows), [rows, getLocale()]),
     more = older.more ?? data?.more,
     lastError = sum?.last_error,
@@ -342,7 +403,10 @@ export default function Journal() {
             <Metric
               label={t("Records in total")}
               value={number(sum.total_logs)}
-              caption={t("Kept for {0} days", [sum.retention_days])}
+              caption={t("Kept for {0} days, actions of people for {1}", [
+                sum.retention_days,
+                sum.audit_retention_days,
+              ])}
             />
           </GridBox>
           {lastError && (
@@ -419,7 +483,7 @@ export default function Journal() {
         >
           <Stack direction="row" spacing={1} alignItems="center">
             <Typography variant="body2" color="text.secondary">
-              {data ? t("Found: {0}", [number(data.total)]) : ""}
+              {data ? t("Found: {0}", [number(data.total + fresh.length)]) : ""}
             </Typography>
             {filtered && (
               <Chip
@@ -433,7 +497,39 @@ export default function Journal() {
               />
             )}
           </Stack>
-          <Stack direction="row" alignItems="center">
+          <Stack
+            direction="row"
+            useFlexGap
+            flexWrap="wrap"
+            alignItems="center"
+            spacing={1}
+          >
+            {live && data && (
+              <>
+                <Chip
+                  size="small"
+                  variant="outlined"
+                  color={lost ? "error" : paused ? "warning" : "success"}
+                  label={
+                    lost
+                      ? t("No connection, trying again")
+                      : paused
+                        ? t("Paused")
+                        : t("Live")
+                  }
+                />
+                <Button
+                  size="small"
+                  onClick={paused ? proceed : () => setPaused(true)}
+                >
+                  {paused
+                    ? held.length
+                      ? t("Show new: {0}", [number(held.length)])
+                      : t("Continue output")
+                    : t("Pause")}
+                </Button>
+              </>
+            )}
             <FormControlLabel
               control={
                 <Switch
@@ -447,6 +543,7 @@ export default function Journal() {
             />
             <Button
               onClick={() => {
+                startOver();
                 resource.refresh();
                 summary.refresh();
               }}
@@ -464,7 +561,11 @@ export default function Journal() {
             sx={{ listStyle: "none", m: 0, p: 0 }}
           >
             {entries.map((entry) => (
-              <Entry key={entry.id} entry={entry} />
+              <Entry
+                key={entry.key}
+                entry={entry}
+                fresh={newest.has(entry.id)}
+              />
             ))}
           </Box>
         ) : (
