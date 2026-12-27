@@ -40,6 +40,7 @@ import {
 import { AccessCard } from "../access";
 import { strongPassword } from "../password";
 import { RoverHistory } from "./RoverHistory";
+import { Points, RoversNow } from "./Field";
 export function Diagnostics() {
   const health = useResource("/api/diagnostics"),
     host = useResource("/api/status"),
@@ -324,20 +325,32 @@ export function Rovers() {
   const tabs = (
     <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 3 }}>
       <Tab label={t("Access")} />
+      <Tab label={t("Now")} />
+      <Tab label={t("Points")} />
       <Tab label={t("Session history")} />
     </Tabs>
   );
-  if (tab === 1)
+  if (tab)
     return (
       <>
         <PageTitle
           title={t("Rovers")}
           description={t(
-            "Who worked, when, for how long and with what breaks.",
+            tab === 1
+              ? "Where the rovers are and how good their solution is."
+              : tab === 2
+                ? "Marks where a rover stood still with a fixed solution."
+                : "Who worked, when, for how long and with what breaks.",
           )}
         />
         {tabs}
-        <RoverHistory rovers={resource.data || []} />
+        {tab === 1 ? (
+          <RoversNow />
+        ) : tab === 2 ? (
+          <Points rovers={resource.data || []} />
+        ) : (
+          <RoverHistory rovers={resource.data || []} />
+        )}
       </>
     );
   return (

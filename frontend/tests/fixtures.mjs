@@ -201,6 +201,50 @@ function quality() {
     points,
   };
 }
+const marks = [
+  ["101", "corner", 0, 0, 197.412],
+  ["102", "corner", 24.6, 3.1, 197.38],
+  ["103", "well", 31.2, 40.5, 197.105],
+  ["104", "fence", 6.4, 52.8, 196.98],
+  ["105", "", -18.3, 28.1, 197.22],
+];
+const points = marks
+  .map(([name, code, north, east, h], i) => ({
+    id: i + 1,
+    rover_id: 1,
+    rover: "rover1",
+    base_id: 1,
+    base: "DIY-GNSS-MINI-88",
+    name,
+    code,
+    started: now - 3000 + i * 240,
+    ended: now - 2980 + i * 240,
+    lat: 53.36 + north / 111320,
+    lon: 83.79 + east / 66450,
+    alt: h + 1.8,
+    geoid: -38.5,
+    pole: 1.8,
+    readings: 18 + i,
+    spread: 0.004 + i * 0.001,
+    satellites: 31,
+    hdop: 0.6,
+    age: 1,
+    height: h,
+    x: 602641.251 + north,
+    y: 2388135.986 + east,
+    h,
+    distance: 1297 + north,
+  }))
+  .reverse();
+const track = marks.flatMap(([, , north, east], i) => {
+  const [, , n, e] = marks[Math.min(i + 1, marks.length - 1)];
+  return [0, 0.35, 0.7].map((k, j) => ({
+    ts: now - 3000 + i * 240 + j * 60,
+    lat: 53.36 + (north + (n - north) * k + (j ? 2 : 0)) / 111320,
+    lon: 83.79 + (east + (e - east) * k) / 66450,
+    quality: 4,
+  }));
+});
 export function fixture(pathname) {
   const path = pathname.split("?")[0];
   if (path === "/api/logs/page" && /[?&]after=/.test(pathname))
@@ -256,7 +300,7 @@ export function fixture(pathname) {
       system: {
         hostname: "caster.local",
         platform: "Linux",
-        version: "3.12.0",
+        version: "3.13.0",
       },
       resources: {
         cpu_percent: 12.8,
@@ -411,6 +455,78 @@ export function fixture(pathname) {
         rtcm_settings: { 1077: true },
       },
     ],
+    "/api/rovers/live": {
+      system: "МСК-22, зона 2",
+      items: [
+        {
+          rover_id: 1,
+          rover: "rover1",
+          online: true,
+          mountpoint: "BASE88",
+          base: "DIY-GNSS-MINI-88",
+          settings: {
+            record: true,
+            track: true,
+            hold: 5,
+            spread: 0.03,
+            pole: 1.8,
+          },
+          fresh: true,
+          silent: 0.6,
+          interval: 1,
+          received_at: now,
+          fix: {
+            quality: 4,
+            lat: 53.36,
+            lon: 83.79,
+            alt: 199.2,
+            geoid: -38.5,
+            satellites: 31,
+            hdop: 0.6,
+            age: 1,
+            decimals: 8,
+          },
+          standing: { seconds: 14, readings: 14, point: 5 },
+          x: 602641.251,
+          y: 2388135.986,
+          h: 199.2,
+          distance: 1296.9,
+          problem: "",
+        },
+      ],
+    },
+    "/api/rovers/points": {
+      items: points,
+      truncated: false,
+      system: "МСК-22, зона 2",
+    },
+    "/api/rovers/1/track": {
+      items: track,
+      bases: [{ name: "DIY-GNSS-MINI-88", lat: 53.35, lon: 83.78 }],
+    },
+    "/api/rovers/coordinates": {
+      config: { system: "msk22-2", dx: 0.512, dy: -1.248, dh: -0.7 },
+      systems: [
+        { id: "wgs84", name: "WGS84" },
+        { id: "msk22-1", name: "МСК-22, зона 1" },
+        { id: "msk22-2", name: "МСК-22, зона 2" },
+        { id: "msk22-3", name: "МСК-22, зона 3" },
+        { id: "sk42", name: "СК-42" },
+        { id: "utm", name: "UTM" },
+        { id: "custom", name: "custom" },
+      ],
+      bases: [
+        {
+          id: 1,
+          name: "DIY-GNSS-MINI-88",
+          lon: 83.78,
+          x: 601516.135,
+          y: 2387490.733,
+          h: 199.3,
+        },
+      ],
+      message: "",
+    },
     "/api/logs/summary": {
       total_logs: 1284,
       recent_24h: 46,

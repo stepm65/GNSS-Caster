@@ -61,6 +61,17 @@ const serverFields = {
   key_name: "TSIG key name",
   key_secret: "TSIG key secret",
   api_token: "Cloudflare API token",
+  pole: "Pole height (m)",
+  hold: "Stand still for (seconds)",
+  spread: "Counts as standing within (m)",
+  name: "Point name",
+  system: "System",
+  lon0: "Central meridian (degrees)",
+  x0: "Shift to the north (m)",
+  y0: "Shift to the east (m)",
+  x: "True X (north)",
+  y: "True Y (east)",
+  h: "True H (m)",
   ca: "Certificate of your own authority (optional)",
   protocol: "Protocol",
   level: "What to send",
@@ -82,6 +93,7 @@ export function serverMessage(message) {
       "The monitoring service answered with code {0}",
     ],
     [/^Deleted backups: (\d+)$/, "Deleted backups: {0}"],
+    [/^Deleted points: (\d+)$/, "Deleted points: {0}"],
     [
       /^Backup archive (\S+) deleted successfully\.$/,
       "Backup archive {0} deleted successfully.",
@@ -141,7 +153,7 @@ export function serverMessage(message) {
     ],
   ];
   const wrong = message.match(
-    /^Invalid (?:storage|certificate|journal) value: (\w+)$/,
+    /^Invalid (?:storage|certificate|journal|recording|coordinate) value: (\w+)$/,
   );
   if (wrong)
     return t("Check the value of the field: {0}", [

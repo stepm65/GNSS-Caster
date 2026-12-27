@@ -1,0 +1,102 @@
+import { test, expect } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import { fixture } from "../fixtures.mjs";
+
+const axe = async (page) =>
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+
+test("a rover now: solution, recording and what prevents it", async ({
+  page,
+}) => {
+  let sent;
+  await page.route("**/api/rovers/1/recording", (route) => {
+    sent = route.request().postDataJSON();
+    return route.fulfill({ json: { settings: sent } });
+  });
+  await page.goto("/rovers");
+  await page.getByRole("tab", { name: "Now" }).click();
+  await expect(page.getByText("Fixed", { exact: true })).toBeVisible();
+  await expect(page.getByText("Point recorded, averaging: 14")).toBeVisible();
+  await axe(page);
+  await page.getByRole("button", { name: "Recording of points" }).click();
+  await page.getByLabel(/^Pole height/).fill("2");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(sent).toMatchObject({ record: true, pole: 2, hold: 5 });
+  await page.route("**/api/rovers/live", (route) => {
+    const data = fixture("/api/rovers/live");
+    Object.assign(data.items[0], {
+      fresh: false,
+      fix: null,
+      standing: null,
+      problem: "no_position",
+    });
+    return route.fulfill({ json: data });
+  });
+  await expect(page.getByText(/turn on sending of NMEA GGA/)).toBeVisible({
+    timeout: 8000,
+  });
+});
+
+test("points are shown on a plan, named, exported and deleted", async ({
+  page,
+}) => {
+  const sent = [];
+  for (const path of ["points/5/update", "points/delete"])
+    await page.route(`**/api/rovers/${path}`, (route) => {
+      sent.push(route.request().postDataJSON());
+      return route.fulfill({ json: { message: "Deleted points: 1" } });
+    });
+  await page.goto("/rovers");
+  await page.getByRole("tab", { name: "Points" }).click();
+  await expect(page.getByRole("img", { name: /Plan of points/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: "TXT for CAD" })).toHaveAttribute(
+    "href",
+    /points\/export\?days=7&format=txt/,
+  );
+  const row = page
+    .getByRole("row")
+    .filter({ has: page.getByRole("checkbox", { name: "Select 105" }) });
+  await row.getByRole("button", { name: "Edit" }).click();
+  await page.getByLabel("Code or note").fill("tree");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("checkbox", { name: "Select 105" }).check();
+  await page.getByRole("button", { name: "Delete selected (1)" }).click();
+  await page.getByRole("button", { name: "Confirm" }).click();
+  await expect(page.getByText("Deleted points: 1")).toBeVisible();
+  expect(sent).toEqual([
+    { name: "105", code: "tree", pole: 1.8 },
+    { ids: [5] },
+  ]);
+  await axe(page);
+});
+
+test("the plane is tied to the true coordinates of the base", async ({
+  page,
+}) => {
+  const sent = [];
+  await page.route("**/api/rovers/coordinates", (route) => {
+    if (route.request().method() === "POST")
+      sent.push(route.request().postDataJSON());
+    return route.fulfill({ json: fixture("/api/rovers/coordinates") });
+  });
+  await page.goto("/rovers");
+  await page.getByRole("tab", { name: "Points" }).click();
+  await expect(page.getByText(/^Tied. Shift/)).toBeVisible();
+  await page.getByLabel(/^True X/).fill("601516,635");
+  await page.getByLabel(/^True Y/).fill("2387490.7");
+  await page.getByLabel(/^True H/).fill("199");
+  await page.getByRole("button", { name: "Tie", exact: true }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toMatchObject({
+    system: "msk22-2",
+    known: { base_id: 1, x: "601516,635" },
+  });
+});
