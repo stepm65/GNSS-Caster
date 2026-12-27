@@ -39,7 +39,8 @@ def embedded_class(module, name, namespace):
 def server_type(namespace=None):
     ns = dict(socket=socket, threading=threading, time=time, uuid=uuid,
               logger=logging.getLogger('test.ntrip'), text=lambda value: value, admission_guard=nullcontext,
-              rover_history=HISTORY)
+              rover_history=HISTORY,
+              rover_points=SimpleNamespace(take=lambda *args: None, gone=lambda *args: None))
     ns.update(namespace or {})
     return embedded_class('ntrip/core.py', 'NTRIPServer', ns), ns
 

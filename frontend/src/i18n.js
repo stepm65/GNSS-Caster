@@ -61,6 +61,17 @@ const serverFields = {
   key_name: "TSIG key name",
   key_secret: "TSIG key secret",
   api_token: "Cloudflare API token",
+  pole: "Pole height (m)",
+  hold: "Stand still for (seconds)",
+  spread: "Counts as standing within (m)",
+  name: "Point name",
+  system: "System",
+  lon0: "Central meridian (degrees)",
+  x0: "Shift to the north (m)",
+  y0: "Shift to the east (m)",
+  x: "True X (north)",
+  y: "True Y (east)",
+  h: "True H (m)",
   ca: "Certificate of your own authority (optional)",
   protocol: "Protocol",
   level: "What to send",
@@ -82,6 +93,24 @@ export function serverMessage(message) {
       "The monitoring service answered with code {0}",
     ],
     [/^Deleted backups: (\d+)$/, "Deleted backups: {0}"],
+    [/^Deleted points: (\d+)$/, "Deleted points: {0}"],
+    [
+      /^No more than (\d+) marks are possible$/,
+      "No more than {0} marks are possible",
+    ],
+    [
+      /^Mark (.+): the coordinates are impossible$/,
+      "Mark {0}: the coordinates are impossible",
+    ],
+    [/^Mark (.+) is in the list twice$/, "Mark {0} is in the list twice"],
+    [
+      /^Mark (.+): the true coordinates are more than 200 m away\. Check the zone and the order of the columns$/,
+      "Mark {0}: the true coordinates are more than 200 m away. Check the zone and the order of the columns",
+    ],
+    [
+      /^Line (\d+): the coordinates do not fit the zone or each other$/,
+      "Line {0}: the coordinates do not fit the zone or each other",
+    ],
     [
       /^Backup archive (\S+) deleted successfully\.$/,
       "Backup archive {0} deleted successfully.",
@@ -141,7 +170,7 @@ export function serverMessage(message) {
     ],
   ];
   const wrong = message.match(
-    /^Invalid (?:storage|certificate|journal) value: (\w+)$/,
+    /^Invalid (?:storage|certificate|journal|recording|coordinate) value: (\w+)$/,
   );
   if (wrong)
     return t("Check the value of the field: {0}", [
