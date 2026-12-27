@@ -523,7 +523,7 @@ export function Points({ rovers = [] }) {
           )}
         </Typography>
       </Panel>
-      <Coordinates onSaved={resource.refresh} />
+      <Coordinates points={rows} onSaved={resource.refresh} />
       {edit && (
         <FormDialog
           title={t("Point {0}", [edit.name])}
@@ -560,12 +560,12 @@ export function Points({ rovers = [] }) {
   );
 }
 
-function Coordinates({ onSaved }) {
+function Coordinates({ points, onSaved }) {
   const { canEdit } = useContext(Session),
     resource = useResource("/api/rovers/coordinates", 0),
     action = useAction();
   const [value, setValue] = useState(null),
-    [known, setKnown] = useState({ base_id: "", x: "", y: "", h: "" });
+    [known, setKnown] = useState({ mark: "", x: "", y: "", h: "" });
   const data = resource.data,
     saved = data?.config;
   useEffect(() => {
@@ -573,7 +573,7 @@ function Coordinates({ onSaved }) {
     setValue(data.config);
     setKnown((old) => ({
       ...old,
-      base_id: old.base_id || data.bases[0]?.id || "",
+      mark: old.mark || (data.bases[0] ? `base_id:${data.bases[0].id}` : ""),
     }));
   }, [data]);
   if (!value) return <ResourceState resource={resource} />;
@@ -687,7 +687,7 @@ function Coordinates({ onSaved }) {
           <Typography variant="h6">{t("Tie to a known mark")}</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
             {t(
-              "Published parameters of local systems give an error of a metre or more. Enter the true coordinates of the base antenna in this system: the caster finds the shift and applies it to every point. Then check a second known mark: far from the base a shift alone may not be enough.",
+              "Published parameters of local systems give an error of a metre or more. Measure a mark with known coordinates with the rover, choose it here and enter its true coordinates: the caster finds the shift and applies it to every point. The base antenna can serve as the mark too. Then check a second known mark: a shift alone may not be enough far away. After changing the coordinates of the base, tie again.",
             )}
           </Typography>
           <DataTable
@@ -714,7 +714,9 @@ function Coordinates({ onSaved }) {
               sx={{ mt: 2 }}
               onSubmit={(e) => {
                 e.preventDefault();
-                save({ ...value, known });
+                const { mark, ...truth } = known,
+                  [kind, id] = mark.split(":");
+                save({ ...value, known: { ...truth, [kind]: Number(id) } });
               }}
             >
               <Fields
@@ -723,13 +725,27 @@ function Coordinates({ onSaved }) {
                 disabled={action.busy}
                 schema={[
                   {
-                    key: "base_id",
-                    label: "Base station",
-                    options: data.bases.map((b) => ({
-                      value: b.id,
-                      label: b.name,
-                      literal: true,
-                    })),
+                    key: "mark",
+                    label: "Known mark",
+                    help: known.mark.startsWith("point_id")
+                      ? "Enter the height of the ground at this mark."
+                      : "If the base and the rover stand on poles of equal height, enter the height of the ground under the base and set the pole height of the rover to 0.",
+                    options: [
+                      ...data.bases.map((b) => ({
+                        value: `base_id:${b.id}`,
+                        label: t("Base station {0}", [b.name]),
+                        literal: true,
+                      })),
+                      ...points.map((p) => ({
+                        value: `point_id:${p.id}`,
+                        label: t("Measured point {0}", [
+                          [p.name, p.code, date(p.started)]
+                            .filter(Boolean)
+                            .join(" · "),
+                        ]),
+                        literal: true,
+                      })),
+                    ],
                   },
                   { key: "x", label: "True X (north)", required: true },
                   { key: "y", label: "True Y (east)", required: true },

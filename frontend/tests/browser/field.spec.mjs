@@ -99,6 +99,14 @@ test("the plane is tied to the true coordinates of the base", async ({
     system: "msk22-2",
     known: { base_id: 1, x: "601516,635" },
   });
+  await page.getByRole("combobox", { name: "Known mark" }).click();
+  await page.getByRole("option", { name: /Measured point 103/ }).click();
+  await expect(
+    page.getByText(/height of the ground at this mark/),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Tie", exact: true }).click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1].known).toMatchObject({ point_id: 3, h: "199" });
 });
 
 test("a zone is found by its region and must fit the base", async ({
