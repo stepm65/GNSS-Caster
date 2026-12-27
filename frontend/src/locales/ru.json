@@ -1434,7 +1434,6 @@
   "Dead reckoning": "Счисление пути",
   "Other solution": "Другое решение",
   "The rover is not connected.": "Ровер не подключён.",
-  "The rover receives corrections but does not send its position. In the NTRIP settings of the phone app turn on sending of NMEA GGA to the caster.": "Ровер получает поправки, но не присылает своё положение. В настройках NTRIP приложения на телефоне включите отправку NMEA GGA на кастер.",
   "The receiver has no position yet. Check the antenna and sky view.": "Приёмник ещё не определил положение. Проверьте антенну и открытость неба.",
   "The app sends coordinates too coarsely for points: at least five digits after the decimal point of minutes are needed.": "Приложение передаёт координаты слишком грубо для точек: нужно хотя бы пять знаков после запятой в минутах.",
   "There is no fixed solution yet, so points are not recorded.": "Фиксированного решения пока нет, поэтому точки не записываются.",
@@ -1548,5 +1547,6 @@
   "Mark {0}: the true coordinates are more than 200 m away. Check the zone and the order of the columns": "Пункт {0}: точные координаты отличаются больше чем на 200 м. Проверьте зону и порядок столбцов",
   "Line {0}: the coordinates do not fit the zone or each other": "Строка {0}: координаты не подходят к зоне или друг к другу",
   "Leave at least one mark": "Оставьте хотя бы один пункт",
-  "No marks were found. A line needs a name and six numbers: latitude, longitude, height, X, Y, height": "Пункты не найдены. В строке нужны имя и шесть чисел: широта, долгота, высота, X, Y, высота"
+  "No marks were found. A line needs a name and six numbers: latitude, longitude, height, X, Y, height": "Пункты не найдены. В строке нужны имя и шесть чисел: широта, долгота, высота, X, Y, высота",
+  "The rover receives corrections but does not send its position. In the phone app load the list of base stations again and choose the station, and if there is such a setting, turn on sending of NMEA GGA to the caster.": "Ровер получает поправки, но не присылает своё положение. В приложении на телефоне заново получите список базовых станций и выберите станцию, а если есть такая настройка, включите отправку NMEA GGA на кастер."
 }

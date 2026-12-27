@@ -42,6 +42,7 @@ class SourcetableTests(unittest.TestCase):
         self.assertEqual(len(fields), 19)
         self.assertEqual(fields[4], '1006,1033,1077,1087')
         self.assertEqual(fields[6], 'GPS+GLO')
+        self.assertEqual(fields[11], '1')  # nmea: the rover is asked for its position
         self.assertEqual(fields[12], '0')  # solution: a single base
 
     def test_exact_antenna_position_is_not_published(self):

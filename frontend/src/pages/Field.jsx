@@ -42,7 +42,7 @@ const solutions = {
 const problems = {
   offline: "The rover is not connected.",
   no_position:
-    "The rover receives corrections but does not send its position. In the NTRIP settings of the phone app turn on sending of NMEA GGA to the caster.",
+    "The rover receives corrections but does not send its position. In the phone app load the list of base stations again and choose the station, and if there is such a setting, turn on sending of NMEA GGA to the caster.",
   no_solution:
     "The receiver has no position yet. Check the antenna and sky view.",
   coarse:
