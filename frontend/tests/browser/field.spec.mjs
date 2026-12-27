@@ -100,3 +100,25 @@ test("the plane is tied to the true coordinates of the base", async ({
     known: { base_id: 1, x: "601516,635" },
   });
 });
+
+test("a zone is found by its region and must fit the base", async ({
+  page,
+}) => {
+  let sent;
+  await page.route("**/api/rovers/coordinates", (route) => {
+    if (route.request().method() === "POST")
+      sent = route.request().postDataJSON();
+    return route.fulfill({ json: fixture("/api/rovers/coordinates") });
+  });
+  await page.goto("/rovers");
+  await page.getByRole("tab", { name: "Points" }).click();
+  const field = page.getByRole("combobox", { name: "System" });
+  await field.fill("новосиб");
+  await page.getByRole("option", { name: /МСК-54, зона 1/ }).click();
+  await expect(
+    page.getByText(/axis of this zone is 601 km away/),
+  ).toBeVisible();
+  await axe(page);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(() => sent).toMatchObject({ system: "msk54-1", dx: 0 });
+});

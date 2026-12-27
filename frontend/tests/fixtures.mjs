@@ -508,9 +508,30 @@ export function fixture(pathname) {
       config: { system: "msk22-2", dx: 0.512, dy: -1.248, dh: -0.7 },
       systems: [
         { id: "wgs84", name: "WGS84" },
-        { id: "msk22-1", name: "МСК-22, зона 1" },
-        { id: "msk22-2", name: "МСК-22, зона 2" },
-        { id: "msk22-3", name: "МСК-22, зона 3" },
+        {
+          id: "msk22-1",
+          name: "МСК-22, зона 1",
+          region: "Алтайский край",
+          lon0: 79.4667,
+        },
+        {
+          id: "msk22-2",
+          name: "МСК-22, зона 2",
+          region: "Алтайский край",
+          lon0: 82.4667,
+        },
+        {
+          id: "msk22-3",
+          name: "МСК-22, зона 3",
+          region: "Алтайский край",
+          lon0: 85.4667,
+        },
+        {
+          id: "msk54-1",
+          name: "МСК-54, зона 1",
+          region: "Новосибирская область",
+          lon0: 74.7333,
+        },
         { id: "sk42", name: "СК-42" },
         { id: "utm", name: "UTM" },
         { id: "custom", name: "custom" },
@@ -519,6 +540,7 @@ export function fixture(pathname) {
         {
           id: 1,
           name: "DIY-GNSS-MINI-88",
+          lat: 53.35,
           lon: 83.78,
           x: 601516.135,
           y: 2387490.733,

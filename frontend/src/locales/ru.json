@@ -1485,7 +1485,7 @@
   "They cannot be restored. Export them first if they may be needed.": "Восстановить их нельзя. Если они могут понадобиться, сначала выгрузите.",
   "Points are stored as the receiver gives them, in WGS84, and are converted when shown. The system can be changed at any time.": "Точки хранятся так, как их даёт приёмник, в WGS84, и пересчитываются при показе. Систему можно сменить в любой момент.",
   "System": "Система",
-  "Another zone, Krasovsky ellipsoid": "Другая зона, эллипсоид Красовского",
+  "Another zone, Krasovsky ellipsoid": "Своя зона, эллипсоид Красовского",
   "Central meridian (degrees)": "Осевой меридиан (градусы)",
   "Shift to the north (m)": "Смещение на север (м)",
   "Shift to the east (m)": "Смещение на восток (м)",
@@ -1514,5 +1514,7 @@
   "{0} mm ({1})": "{0} мм ({1})",
   "Spread (readings)": "Разброс (отсчёты)",
   "Code": "Код",
-  "Point": "Точка"
+  "Point": "Точка",
+  "The axis of this zone is {0} km away from the base station. Check the region and the number of the zone.": "Осевой меридиан этой зоны в {0} км от базовой станции. Проверьте регион и номер зоны.",
+  "Type the number or the name of the region.": "Введите номер или название региона."
 }

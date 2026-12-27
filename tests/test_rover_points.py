@@ -153,6 +153,24 @@ class CoordinateTests(unittest.TestCase):
         for value, other, shift in zip(own, ready, (1, -2, .5)):
             self.assertAlmostEqual(value - other, shift, 6)
 
+    def test_regional_zones(self):
+        zones = {key: value for key, value in self.geo['SYSTEMS'].items() if key.startswith('msk')}
+        self.assertGreater(len(zones), 200)
+        self.assertEqual(len({value['name'] for value in zones.values()}), len(zones))
+        for key, value in zones.items():
+            with self.subTest(key):
+                self.assertTrue(20 < value['lon0'] < 190 and value['region'])
+                # Halfway to the next zone, the Y coordinate keeps the number of the zone.
+                place = self.place(key, 56.0, value['lon0'] + 1.4, 100.0)
+                self.assertEqual(place[1] // 1e6, value['y0'] // 1e6)
+                self.assertAlmostEqual(place[1] - value['y0'], 87400, delta=600)
+        for key, name, lon0, x0, y0 in (('msk83-7', 'МСК-83, зона 7', 68 + 2 / 60, -6511057.628, 7400000),
+                                        ('msk54-4', 'МСК-54, зона 4', 83 + 44 / 60, -5612900.566, 4250000),
+                                        ('msk40-1', 'МСК-40', 35 + 29 / 60, -5612900.566, 1250000)):
+            self.assertEqual(zones[key]['name'], name)
+            for field, value in (('lon0', lon0), ('x0', x0), ('y0', y0)):
+                self.assertAlmostEqual(zones[key][field], value, 6)
+
     def test_wrong_settings(self):
         for wrong in ({'system': 'x'}, {'system': 'custom', 'lon0': 500}, {'system': 'utm', 'dx': 'a'}, {'system': 'utm', 'dh': 1e9},
                       {'system': 'utm', 'dx': 'nan'}):

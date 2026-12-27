@@ -2,6 +2,7 @@ import { t, getLocale, serverMessage } from "../i18n";
 import React, { useContext, useEffect, useState } from "react";
 import {
   Alert,
+  Autocomplete,
   Box,
   Button,
   Checkbox,
@@ -579,6 +580,24 @@ function Coordinates({ onSaved }) {
   const plane = value.system !== "wgs84",
     same = value.system === saved.system,
     shifted = same && (saved.dx || saved.dy || saved.dh);
+  const system = data.systems.find((s) => s.id === value.system),
+    label = ({ id, name, region }) =>
+      id === "custom"
+        ? t("Another zone, Krasovsky ellipsoid")
+        : region
+          ? `${name} — ${region}`
+          : name,
+    // Zones reach at most 3 degrees from the axis; a little more is still in use.
+    away =
+      system.lon0 != null &&
+      data.bases
+        .map(({ lat, lon }) => {
+          const degrees = Math.abs(((lon - system.lon0 + 540) % 360) - 180);
+          return degrees > 4
+            ? degrees * 111.3 * Math.cos((lat * Math.PI) / 180)
+            : 0;
+        })
+        .find(Boolean);
   const save = (body) =>
     action.run(
       () => api("/api/rovers/coordinates", { method: "POST", body }),
@@ -602,22 +621,30 @@ function Coordinates({ onSaved }) {
           save(same ? value : { ...value, dx: 0, dy: 0, dh: 0 });
         }}
       >
+        <Autocomplete
+          disableClearable
+          disabled={!canEdit || action.busy}
+          options={data.systems}
+          value={system}
+          getOptionLabel={label}
+          isOptionEqualToValue={(a, b) => a.id === b.id}
+          onChange={(_, option) => setValue({ ...value, system: option.id })}
+          noOptionsText={t("Nothing found")}
+          renderInput={(input) => (
+            <TextField
+              {...input}
+              label={t("System")}
+              helperText={t("Type the number or the name of the region.")}
+            />
+          )}
+          sx={{ mb: value.system === "custom" ? 2 : 0, maxWidth: 640 }}
+        />
         <Fields
           disabled={!canEdit || action.busy}
           value={value}
           onChange={setValue}
-          schema={[
-            {
-              key: "system",
-              label: "System",
-              options: data.systems.map(({ id, name }) => ({
-                value: id,
-                label:
-                  id === "custom" ? "Another zone, Krasovsky ellipsoid" : name,
-                literal: id !== "custom",
-              })),
-            },
-            ...(value.system === "custom"
+          schema={
+            value.system === "custom"
               ? [
                   { key: "name", label: "Name", maxLength: 40 },
                   {
@@ -633,9 +660,17 @@ function Coordinates({ onSaved }) {
                   },
                   { key: "y0", label: "Shift to the east (m)", type: "number" },
                 ]
-              : []),
-          ]}
+              : []
+          }
         />
+        {away && (
+          <Alert severity="warning" sx={{ mt: 2 }}>
+            {t(
+              "The axis of this zone is {0} km away from the base station. Check the region and the number of the zone.",
+              [number(Math.round(away))],
+            )}
+          </Alert>
+        )}
         {canEdit && (
           <Button
             type="submit"
