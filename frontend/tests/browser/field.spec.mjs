@@ -2,7 +2,17 @@ import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { fixture } from "../fixtures.mjs";
 
-const axe = async (page) =>
+const axe = async (page) => {
+  // A colour that is still changing is not the colour people read.
+  await page.evaluate(async () => {
+    await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+    await Promise.allSettled(
+      document
+        .getAnimations()
+        .filter((a) => a.effect.getTiming().iterations !== Infinity)
+        .map((a) => a.finished),
+    );
+  });
   expect(
     (
       await new AxeBuilder({ page })
@@ -10,6 +20,7 @@ const axe = async (page) =>
         .analyze()
     ).violations,
   ).toEqual([]);
+};
 
 test("a rover now: solution, recording and what prevents it", async ({
   page,

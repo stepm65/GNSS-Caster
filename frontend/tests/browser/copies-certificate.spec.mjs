@@ -2,7 +2,17 @@ import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { fixture } from "../fixtures.mjs";
 
-const axe = async (page) =>
+const axe = async (page) => {
+  // A colour that is still changing is not the colour people read.
+  await page.evaluate(async () => {
+    await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+    await Promise.allSettled(
+      document
+        .getAnimations()
+        .filter((a) => a.effect.getTiming().iterations !== Infinity)
+        .map((a) => a.finished),
+    );
+  });
   expect(
     (
       await new AxeBuilder({ page })
@@ -10,6 +20,7 @@ const axe = async (page) =>
         .analyze()
     ).violations,
   ).toEqual([]);
+};
 
 test("the archive name reaches delete, download and send outside", async ({
   page,
@@ -51,6 +62,9 @@ test("the archive name reaches delete, download and send outside", async ({
     { filenames: [plain, sealed] },
     { filename: sealed },
   ]);
+  await expect(
+    page.getByRole("button", { name: "Send outside" }),
+  ).toBeEnabled();
   await axe(page);
 });
 
