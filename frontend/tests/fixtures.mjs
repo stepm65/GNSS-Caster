@@ -129,6 +129,7 @@ export const settings = {
   bluetooth_name: setting("GNSS-Caster"),
   max_connections: setting(50),
   log_retention: setting(30),
+  audit_retention: setting(180),
   data_retention: setting(365),
   gnss_time_sync: setting(false),
   field_work_active: setting(false),
@@ -159,6 +160,8 @@ export const settings = {
   notify_rover_disconnect: setting(false),
   notify_backup: setting(true),
   notify_service: setting(true),
+  notify_security: setting(true),
+  notify_journal: setting(true),
 };
 // A day with a silent quarter of an hour and a stopped caster.
 function quality() {
@@ -200,6 +203,8 @@ function quality() {
 }
 export function fixture(pathname) {
   const path = pathname.split("?")[0];
+  if (path === "/api/logs/page" && /[?&]after=/.test(pathname))
+    return { items: [], more: false };
   const fixed = {
     "/api/system/notify/status": {
       available: true,
@@ -251,7 +256,7 @@ export function fixture(pathname) {
       system: {
         hostname: "caster.local",
         platform: "Linux",
-        version: "3.11.0",
+        version: "3.12.0",
       },
       resources: {
         cpu_percent: 12.8,
@@ -416,6 +421,7 @@ export function fixture(pathname) {
       last_log_at: now - 20,
       first_log_at: now - 29 * 86400,
       retention_days: 30,
+      audit_retention_days: 180,
       users: ["admin", "surveyor"],
       last_error: {
         ...journal[3],
@@ -425,6 +431,17 @@ export function fixture(pathname) {
       items: journal,
       more: false,
       total: journal.length,
+      newest: 20,
+    },
+    "/api/logs/forward": {
+      config: {
+        protocol: "tcp",
+        host: "logs.example.com",
+        port: 514,
+        level: "all",
+        ca: "",
+      },
+      state: { sent_at: now - 40, error: "", waiting: 0 },
     },
     "/api/rtcm/messages": {
       GPS: [

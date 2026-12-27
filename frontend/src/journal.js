@@ -13,6 +13,10 @@ const outside = {
   href: "/system_configuration?tab=backup",
   text: "Backup policy",
 };
+const forwarding = {
+  href: "/system_configuration?tab=journal",
+  text: "Journal",
+};
 const accounts = { href: "/user_settings", text: "Account & access" };
 const diagnostics = { href: "/diagnostics", text: "Diagnostics" };
 
@@ -233,6 +237,31 @@ const EVENTS = [
     "User % triggered %Let's Encrypt renewal",
   ],
   [
+    /^User (.+) sends the journal to syslog server (.+)$/,
+    "{0} set up sending of the journal to {1}",
+    "User % sends the journal to syslog server %",
+  ],
+  [
+    /^User (.+) turned sending of the journal to syslog off$/,
+    "{0} turned sending of the journal off",
+    "User % turned sending of the journal to syslog off",
+  ],
+  [
+    /^The journal is not reaching the syslog server: (.*)$/,
+    "The journal is not reaching the syslog server",
+    "The journal is not reaching the syslog server:%",
+    (m) => ({
+      reason: m[1],
+      hint: "Nothing is lost: the entries wait here and will be sent when the server answers. Check its address, port and firewall.",
+      link: forwarding,
+    }),
+  ],
+  [
+    /^The syslog server accepts the journal again$/,
+    "The syslog server accepts the journal again",
+    "The syslog server accepts the journal again",
+  ],
+  [
     /^User (.+) scheduled host reboot .*$/,
     "{0} restarted the device",
     "User % scheduled host reboot%",
@@ -300,7 +329,8 @@ const SETTINGS = {
   backup_encryption_enabled: "Encrypt copies",
   backup_encryption_passphrase: "Encryption passphrase",
   backup_external_path: "Second disk",
-  log_retention: "Log retention (days)",
+  log_retention: "Keep connections and events for (days)",
+  audit_retention: "Keep actions of people for (days)",
   silence_minutes: "Report a silent station after (minutes)",
   heartbeat_url: "Outside monitoring address",
   max_connections: "Maximum NTRIP connections",
@@ -404,12 +434,16 @@ export function group(rows, gap = 3600) {
     if (last && last.first - row.timestamp <= gap) {
       last.count += about.count;
       last.first = row.timestamp;
+      // The oldest record names the line, so that a new repeat does not
+      // replace it with another one while a person is reading it.
+      last.key = row.id;
       last.rows.push(row);
       continue;
     }
     const entry = {
       ...about,
       id: row.id,
+      key: row.id,
       level: row.level,
       module: row.module,
       ip: row.ip_address || "",

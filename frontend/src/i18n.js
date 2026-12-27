@@ -61,6 +61,9 @@ const serverFields = {
   key_name: "TSIG key name",
   key_secret: "TSIG key secret",
   api_token: "Cloudflare API token",
+  ca: "Certificate of your own authority (optional)",
+  protocol: "Protocol",
+  level: "What to send",
 };
 
 // Known structured API messages only. Never run this over receiver output or
@@ -97,6 +100,14 @@ export function serverMessage(message) {
       "The WebDAV server is unreachable: {0}",
     ],
     [
+      /^The syslog server is unreachable: (.*)$/,
+      "The syslog server is unreachable: {0}",
+    ],
+    [
+      /^The certificate of the syslog server is not trusted: (.*)$/,
+      "The certificate of the syslog server is not trusted: {0}",
+    ],
+    [
       /^The DNS server is unreachable: (.*)$/,
       "The DNS server is unreachable: {0}",
     ],
@@ -129,7 +140,9 @@ export function serverMessage(message) {
       'Second copy path "{0}" is not writable.',
     ],
   ];
-  const wrong = message.match(/^Invalid (?:storage|certificate) value: (\w+)$/);
+  const wrong = message.match(
+    /^Invalid (?:storage|certificate|journal) value: (\w+)$/,
+  );
   if (wrong)
     return t("Check the value of the field: {0}", [
       t(serverFields[wrong[1]] || wrong[1]),
