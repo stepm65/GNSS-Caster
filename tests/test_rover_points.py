@@ -171,6 +171,65 @@ class CoordinateTests(unittest.TestCase):
             for field, value in (('lon0', lon0), ('x0', x0), ('y0', y0)):
                 self.assertAlmostEqual(zones[key][field], value, 6)
 
+    def marks(self, turn=3.4e-5, slope=2e-5):
+        """Marks of an invented place whose true system is shifted, turned and tilted."""
+        config = self.geo['check_system']({'system': 'msk54-2'})
+        rows = []
+        for i, (north, east) in enumerate(((0, 0), (2500, 300), (-1800, 900), (400, -2600), (1500, 2200), (-900, -1700))):
+            lat, lon, alt = 55 + north / 111300, 77.5 + east / 63900, 130 + i
+            x, y, h = self.geo['convert'](config, lat, lon, alt)
+            rows.append((f'P{i}', lat, lon, alt, x + 3.4 - turn * east, y - 1.2 + turn * north, h + 2 + slope * north))
+        return config, rows
+
+    def test_several_marks(self):
+        config, rows = self.marks()
+        text = 'name;B;L;H;N;E;h\n' + '\n'.join(';'.join([r[0], *(f'{v:.10f}' for v in r[1:])]) for r in rows)
+        marks = self.geo['read_marks'](config, text)
+        tied = self.geo['check_system']({**config, 'marks': marks})
+        for error in self.geo['mark_errors'](tied):
+            self.assertLess(max(abs(error[key]) for key in ('dx', 'dy', 'dh')), 0.002)
+        self.assertAlmostEqual(tied['fit']['turn'], 3.4e-5, 7)
+        # The saved settings give the same tie when they are read again.
+        self.assertEqual(self.geo['check_system'](tied), tied)
+        # A wrong mark is seen, and leaving it out repairs the rest.
+        marks[2]['x'] += 1
+        errors = self.geo['mark_errors'](self.geo['check_system']({**config, 'marks': marks}))
+        self.assertGreater(abs(errors[2]['dx']), 0.5)
+        marks[2]['used'] = False
+        errors = self.geo['mark_errors'](self.geo['check_system']({**config, 'marks': marks}))
+        self.assertLess(max(abs(e['dx']) for e in errors if e['used']), 0.002)
+        self.assertAlmostEqual(errors[2]['dx'], -1, 2)
+
+    def test_forms_of_the_list(self):
+        config, rows = self.marks()
+        expected = self.geo['read_marks'](config, '\n'.join(';'.join(map(repr, r)).replace("'", '') for r in rows))
+        for separator, comma in ((',', '.'), ('\t', ','), (' ', '.'), (';', ',')):
+            for order in ((0, 1, 2, 3, 4, 5, 6), (0, 4, 5, 6, 1, 2, 3), (0, 5, 4, 6, 1, 2, 3)):
+                text = '\n'.join(separator.join(str(r[i]) for i in order).replace('.', comma) for r in rows)
+                with self.subTest(separator=separator, order=order):
+                    self.assertEqual(self.geo['read_marks'](config, text), expected)
+        degrees = lambda v: f"{int(v)}\u00b0{int(v % 1 * 60)}'{v % 1 * 60 % 1 * 60:.8f}\""
+        text = '\n'.join(';'.join([r[0], degrees(r[1]), degrees(r[2]), *map(str, r[3:])]) for r in rows)
+        self.assertAlmostEqual(self.geo['read_marks'](config, text)[1]['lat'], rows[1][1], 9)
+
+    def test_few_or_wrong_marks(self):
+        config, rows = self.marks()
+        text = '\n'.join(';'.join(map(str, r)) for r in rows)
+        marks = self.geo['read_marks'](config, text)
+        for part in (marks[:1], marks[:2], [{**marks[0], 'name': str(i), 'lat': marks[0]['lat'] + i * 1e-5,
+                                             'x': marks[0]['x'] + i * 1.113} for i in range(5)]):
+            fit = self.geo['check_system']({**config, 'marks': part})['fit']
+            self.assertEqual((fit['turn'], fit['scale'], fit['tilt_north']), (0, 0, 0))
+        for wrong in ('', 'x;1;2', text + '\n' + text, text.replace('P1;', 'P0;'), text + '\nZ;1;2;3;4;5;6'):
+            with self.subTest(wrong[-30:]), self.assertRaises(ValueError):
+                self.geo['read_marks'](config, wrong)
+        with self.assertRaises(ValueError):
+            self.geo['read_marks'](self.geo['check_system']({'system': 'msk54-3'}), text)
+        for marks_ in ('x', [{}], [{**marks[0], 'lat': float('nan')}], [{**marks[0], 'x': marks[0]['x'] + 300}],
+                       [{**marks[0], 'used': False}], [{**marks[0], 'name': str(i)} for i in range(201)]):
+            with self.subTest(str(marks_)[:40]), self.assertRaises(ValueError):
+                self.geo['check_system']({**config, 'marks': marks_})
+
     def test_wrong_settings(self):
         for wrong in ({'system': 'x'}, {'system': 'custom', 'lon0': 500}, {'system': 'utm', 'dx': 'a'}, {'system': 'utm', 'dh': 1e9},
                       {'system': 'utm', 'dx': 'nan'}):

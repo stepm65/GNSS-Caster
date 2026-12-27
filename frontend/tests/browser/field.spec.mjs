@@ -130,3 +130,52 @@ test("a zone is found by its region and must fit the base", async ({
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(() => sent).toMatchObject({ system: "msk54-1", dx: 0 });
 });
+
+test("several marks are calculated, looked at, and only then saved", async ({
+  page,
+}) => {
+  const sent = [];
+  let saved = false;
+  const mark = (name, dx, used = true) => ({
+    ...{ name, lat: 53, lon: 83, alt: 1, x: 1, y: 1, h: 1 },
+    ...{ dx, dy: 0.01, dh: -0.02, used },
+  });
+  await page.route("**/api/rovers/coordinates", (route) => {
+    const body = fixture("/api/rovers/coordinates");
+    if (route.request().method() === "POST") {
+      const data = route.request().postDataJSON();
+      sent.push(data);
+      if (!data.check) saved = true;
+      body.marks = [mark("A", 0.02), mark("B", -0.31), mark("C", 0.03)];
+      if (data.marks)
+        body.marks = data.marks.map((m) => ({ ...m, dx: 0, dy: 0, dh: 0 }));
+      body.config.marks = [];
+    } else if (saved) {
+      body.marks = [mark("A", 0.02)];
+      body.visits = [
+        { name: "A", point: "7", started: 1, dx: 0.004, dy: 0, dh: 0.011 },
+      ];
+    }
+    return route.fulfill({ json: body });
+  });
+  await page.goto("/rovers");
+  await page.getByRole("tab", { name: "Points" }).click();
+  await page.getByLabel("List of marks").fill("A;1;2;3;4;5;6");
+  await page.getByRole("button", { name: "Calculate" }).click();
+  await expect(page.getByText(/^Not saved yet. Marks: 3/)).toBeVisible();
+  expect(sent[0]).toMatchObject({
+    system: "msk22-2",
+    check: true,
+    marks_text: "A;1;2;3;4;5;6",
+  });
+  await axe(page);
+  await page.getByRole("checkbox", { name: "Use B" }).click();
+  await expect(page.getByText(/^Not saved yet. Marks: 2/)).toBeVisible();
+  await expect(page.getByText(/only the shift is used/)).toBeVisible();
+  expect(sent[1].marks.map((m) => m.used)).toEqual([true, false, true]);
+  await page.getByRole("button", { name: "Use this tie" }).click();
+  await expect(page.getByText(/^Tied. Marks: 1/)).toBeVisible();
+  expect(sent[2].check).toBeUndefined();
+  await expect(page.getByRole("row", { name: /^A 7 .*0\.004/ })).toBeVisible();
+  await axe(page);
+});

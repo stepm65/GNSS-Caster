@@ -618,7 +618,7 @@ function Coordinates({ points, onSaved }) {
         component="form"
         onSubmit={(e) => {
           e.preventDefault();
-          save(same ? value : { ...value, dx: 0, dy: 0, dh: 0 });
+          save(same ? value : { ...value, marks: null, dx: 0, dy: 0, dh: 0 });
         }}
       >
         <Autocomplete
@@ -767,8 +767,235 @@ function Coordinates({ points, onSaved }) {
               </Stack>
             </Box>
           )}
+          <Marks data={data} value={value} canEdit={canEdit} onSave={save} />
         </Box>
       )}
     </Panel>
+  );
+}
+
+const offset = (v) => (v == null ? "—" : metres(v));
+const worst = (rows) =>
+  rows.reduce(
+    (most, m) => [
+      Math.max(most[0], Math.hypot(m.dx, m.dy)),
+      Math.max(most[1], Math.abs(m.dh)),
+    ],
+    [0, 0],
+  );
+
+function Marks({ data, value, canEdit, onSave }) {
+  const action = useAction();
+  const [text, setText] = useState(""),
+    [draft, setDraft] = useState(null);
+  const { marks: _marks, fit: _fit, ...plain } = value;
+  const check = (body) =>
+    action.run(
+      () =>
+        api("/api/rovers/coordinates", {
+          method: "POST",
+          body: { ...plain, ...body, check: true },
+        }),
+      setDraft,
+    );
+  const shown = draft || data,
+    rows = shown.marks || [],
+    used = rows.filter((m) => m.used),
+    [flat, height] = worst(used),
+    ellipsoid = !!shown.config.ellipsoid;
+  const again = (more) =>
+    check({
+      ellipsoid,
+      marks: rows.map(({ dx: _x, dy: _y, dh: _h, ...m }) => m),
+      ...more,
+    });
+  return (
+    <Box sx={{ mt: 4 }}>
+      <Typography variant="h6">{t("Tie to several marks")}</Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+        {t(
+          "More accurate than one mark: the caster also finds the rotation and the slope of heights. Paste the localization list of the field app or type it. A line is a name, latitude, longitude, height by the receiver, then true X, Y and height, separated by semicolons.",
+        )}
+      </Typography>
+      {action.notice?.severity === "error" && <Notice value={action.notice} />}
+      {canEdit && (
+        <Stack spacing={2} alignItems="flex-start">
+          <TextField
+            label={t("List of marks")}
+            placeholder="A1;55.50000000;80.50000000;120.000;540059.325;3235295.237;122.000"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            multiline
+            minRows={3}
+            maxRows={12}
+            fullWidth
+            disabled={action.busy}
+          />
+          <Stack direction="row" spacing={2} useFlexGap flexWrap="wrap">
+            <Button component="label" disabled={action.busy}>
+              {t("Open a file")}
+              <input
+                hidden
+                type="file"
+                accept=".txt,.csv"
+                onChange={async (e) => {
+                  const file = e.target.files[0];
+                  e.target.value = "";
+                  if (file) setText((await file.text()).slice(0, 200000));
+                }}
+              />
+            </Button>
+            <Button
+              variant="outlined"
+              disabled={action.busy || !text.trim()}
+              onClick={() => check({ marks_text: text })}
+            >
+              {t("Calculate")}
+            </Button>
+          </Stack>
+        </Stack>
+      )}
+      {rows.length > 0 && (
+        <Box sx={{ mt: 3 }}>
+          <Alert severity={draft ? "info" : "success"} sx={{ mb: 2 }}>
+            {t(
+              draft
+                ? "Not saved yet. Marks: {0}. Largest error: {1} m in plan, {2} m in height."
+                : "Tied. Marks: {0}. Largest error: {1} m in plan, {2} m in height.",
+              [number(used.length), metres(flat), metres(height)],
+            )}
+          </Alert>
+          {used.length < 3 && (
+            <Alert severity="warning" sx={{ mb: 2 }}>
+              {t(
+                "At least three marks are needed to find the rotation. Now only the shift is used.",
+              )}
+            </Alert>
+          )}
+          <DataTable
+            rows={rows.map((m) => ({ ...m, id: m.name }))}
+            pageSize={20}
+            columns={[
+              { key: "name", label: "Mark" },
+              { key: "dx", label: "Error X (m)", render: (m) => offset(m.dx) },
+              { key: "dy", label: "Error Y (m)", render: (m) => offset(m.dy) },
+              { key: "dh", label: "Error H (m)", render: (m) => offset(m.dh) },
+              {
+                key: "used",
+                label: "Use",
+                render: (m) => (
+                  <Checkbox
+                    size="small"
+                    checked={m.used}
+                    disabled={!canEdit || action.busy}
+                    slotProps={{
+                      input: { "aria-label": t("Use {0}", [m.name]) },
+                    }}
+                    onChange={(e) =>
+                      again({
+                        marks: rows.map(({ dx: _x, dy: _y, dh: _h, ...r }) =>
+                          r.name === m.name
+                            ? { ...r, used: e.target.checked }
+                            : r,
+                        ),
+                      })
+                    }
+                  />
+                ),
+              },
+            ]}
+          />
+          <Stack direction="row" alignItems="center" sx={{ mt: 1 }}>
+            <Checkbox
+              checked={ellipsoid}
+              disabled={!canEdit || action.busy}
+              slotProps={{
+                input: {
+                  "aria-label": t(
+                    "Heights by the receiver in the list are above the ellipsoid",
+                  ),
+                },
+              }}
+              onChange={(e) => again({ ellipsoid: e.target.checked })}
+            />
+            <Typography variant="body2">
+              {t("Heights by the receiver in the list are above the ellipsoid")}
+              {". "}
+              {t(
+                "Turn on only if the check below shows a height error of tens of metres.",
+              )}
+            </Typography>
+          </Stack>
+          {canEdit && (
+            <Stack direction="row" spacing={2} sx={{ mt: 2 }}>
+              {draft ? (
+                <>
+                  <Button
+                    variant="contained"
+                    disabled={action.busy}
+                    onClick={() => {
+                      onSave(draft.config);
+                      setDraft(null);
+                      setText("");
+                    }}
+                  >
+                    {t("Use this tie")}
+                  </Button>
+                  <Button onClick={() => setDraft(null)}>{t("Cancel")}</Button>
+                </>
+              ) : (
+                <Button
+                  disabled={action.busy}
+                  onClick={() => onSave({ ...plain, dx: 0, dy: 0, dh: 0 })}
+                >
+                  {t("Remove the tie")}
+                </Button>
+              )}
+            </Stack>
+          )}
+          {!draft && (
+            <Box sx={{ mt: 3 }}>
+              <Typography variant="subtitle1">
+                {t("Check by the rover")}
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                {t(
+                  "Stand on any mark of the list: the difference from its true coordinates appears here by itself. It shows whether the base still stands on the same coordinates.",
+                )}
+              </Typography>
+              {data.visits?.length > 0 && (
+                <DataTable
+                  rows={data.visits.map((v) => ({ ...v, id: v.name }))}
+                  columns={[
+                    { key: "name", label: "Mark" },
+                    { key: "point", label: "Point" },
+                    {
+                      key: "started",
+                      label: "Time",
+                      render: (v) => date(v.started),
+                    },
+                    {
+                      key: "dx",
+                      label: "Error X (m)",
+                      render: (v) => offset(v.dx),
+                    },
+                    {
+                      key: "dy",
+                      label: "Error Y (m)",
+                      render: (v) => offset(v.dy),
+                    },
+                    {
+                      key: "dh",
+                      label: "Error H (m)",
+                      render: (v) => offset(v.dh),
+                    },
+                  ]}
+                />
+              )}
+            </Box>
+          )}
+        </Box>
+      )}
+    </Box>
   );
 }

@@ -506,6 +506,8 @@ export function fixture(pathname) {
     },
     "/api/rovers/coordinates": {
       config: { system: "msk22-2", dx: 0.512, dy: -1.248, dh: -0.7 },
+      marks: [],
+      visits: [],
       systems: [
         { id: "wgs84", name: "WGS84" },
         {
