@@ -2,6 +2,7 @@
 from contextlib import nullcontext
 import json
 import sys
+import tempfile
 import time
 from types import ModuleType, SimpleNamespace as NS
 import unittest
@@ -212,6 +213,67 @@ class HealthTests(unittest.TestCase):
         self.assertEqual({self.health.judge_power(at % 700 == 0, at) for at in range(0, 7000, 2)}, {''})
         self.health.judge_power(None, 8000)
         self.assertIs(self.health.power['supported'], False)
+
+    def history(self):
+        """Health with a real history file and a clock that the test moves."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        quality = {'__name__': 'quality'}
+        exec(compile(module('quality'), 'quality.py', 'exec'), quality)
+        monitor = quality['QualityMonitor']()
+        monitor.init_app(NS(config={'INSTANCE_DIR': folder.name}))
+        packages = {'app': NS(quality=NS(quality_monitor=monitor)), 'app.quality': NS(quality_monitor=monitor)}
+        item = patch.dict('sys.modules', packages)
+        item.start()
+        self.addCleanup(item.stop)
+        self.wall = 1_800_000_000 // 3600 * 3600
+        self.ns['time'] = NS(time=lambda: self.wall)
+        return monitor
+
+    def look(self, low, seconds, start=0):
+        before = self.health.power['drops']
+        self.health.judge_power(low, start + seconds)
+        self.wall += 2
+        self.health.remember(low, self.health.power['drops'] - before, start + seconds)
+
+    def test_drops_are_kept_by_the_hour(self):
+        self.history()
+        for at in range(0, 1200, 2):
+            self.look(at in (100, 102, 400), at)
+        now = self.health.history(1)
+        self.assertEqual([(row['drops'], row['low'], row['seen']) for row in now], [(2, 6, 1198)])
+        self.assertEqual(now[0]['last'], self.wall - (1198 - 400))
+        # A new process continues the same hour from the file.
+        self.health.save()
+        self.health = self.ns['HostHealth']()
+        self.look(True, 50000)
+        self.assertEqual([row['drops'] for row in self.health.history(1)], [3])
+        self.wall += 3 * 86400
+        self.assertEqual(self.health.history(1), [])
+        self.assertEqual(len(self.health.history(7)), 1)
+        self.wall += 100 * 86400
+        self.look(False, 60000)
+        self.health.save()
+        self.assertEqual(len(self.health.history(90)), 1)
+
+    def test_the_card_is_written_rarely_and_a_failure_loses_nothing(self):
+        monitor = self.history()
+        saves, real = [], monitor._attempt
+        monitor._attempt = lambda action, fallback=None: saves.append(1) or fallback
+        for at in range(0, 3000, 2):
+            self.look(at == 700, at)
+        self.assertLess(len(saves), 45)
+        monitor._attempt = real
+        self.assertEqual([row['drops'] for row in self.health.history(1)], [1])
+        self.health.save()
+        self.assertFalse(self.health._hours)
+
+    def test_no_history_without_a_sensor_or_a_clock(self):
+        self.history()
+        self.look(None, 0)
+        self.wall = 1000
+        self.look(True, 2)
+        self.assertFalse(self.health._hours)
 
     def test_wifi_needs_five_minutes_and_a_margin(self):
         judge = self.health.judge_wifi

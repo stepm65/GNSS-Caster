@@ -501,3 +501,21 @@ test("weak power and Wi-Fi are shown on the overview", async ({ page }) => {
   await expect(page.getByText(/^Weak power: the voltage/)).toBeVisible();
   await expect(page.getByText(/^Weak Wi-Fi: -81 dBm/)).toBeVisible();
 });
+
+test("the overview shows the Wi-Fi signal, and nothing on a cable", async ({
+  page,
+}) => {
+  let wifi = { signal_dbm: -78, ssid: "Field network" };
+  await page.route("**/api/status", (route) => {
+    const body = structuredClone(fixture("/api/status"));
+    body.resources.wifi = wifi;
+    return route.fulfill({ json: body });
+  });
+  await page.goto("/dashboard");
+  await expect(page.getByText("-78 dBm")).toBeVisible();
+  await expect(page.getByText("Weak · Field network")).toBeVisible();
+  wifi = null;
+  await page.reload();
+  await expect(page.getByText("CPU temperature")).toBeVisible();
+  await expect(page.getByText("Wi-Fi signal")).toHaveCount(0);
+});

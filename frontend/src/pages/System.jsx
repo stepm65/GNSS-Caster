@@ -3,6 +3,7 @@ import Updates from "./Updates";
 import RestoreBackup from "./RestoreBackup";
 import BackupRules, { OutsideCopies } from "./BackupRules";
 import Certificate from "./Certificate";
+import Power from "./Power";
 import JournalForward from "./JournalForward";
 import React, { useContext, useEffect, useRef, useState } from "react";
 import {
@@ -477,12 +478,12 @@ function SystemSettings() {
         ? groups.length
         : wanted === "certificates"
           ? groups.length + 1
-          : wanted === "journal"
-            ? groups.findIndex((group) => group.name === "Journal")
-            : 0;
-    }),
-    [confirm, setConfirm] = useState(null),
-    action = useAction();
+          : wanted === "power"
+            ? groups.length + 2
+            : wanted === "journal"
+              ? groups.findIndex((group) => group.name === "Journal")
+              : 0;
+    });
   return (
     <>
       <PageTitle
@@ -493,7 +494,6 @@ function SystemSettings() {
         )}
       />
       <ResourceState resource={settings} />
-      <Notice value={action.notice} />
       {!isAdmin && (
         <Alert
           severity="info"
@@ -542,69 +542,8 @@ function SystemSettings() {
         />
       )}
       {tab === groups.length + 1 && <Certificate tls={tls} />}
-      {tab === groups.length + 2 && (
-        <Panel
-          title={t("Host power")}
-          caption={t(
-            "These actions interrupt all correction streams and disconnect the web interface.",
-          )}
-        >
-          {isAdmin ? (
-            <Stack
-              direction="row"
-              spacing={2}
-              sx={{
-                mt: 3,
-              }}
-            >
-              {["reboot", "shutdown"].map((type) => (
-                <Button
-                  key={type}
-                  color="error"
-                  variant="outlined"
-                  onClick={() =>
-                    setConfirm({
-                      title: t("{0} the caster?", [label(type)]),
-                      description: t(
-                        "All connected rovers will lose corrections. Make sure field work has finished before continuing.",
-                      ),
-                      word: type,
-                      url: `/api/system/power/${type}`,
-                      body: {
-                        confirm: type,
-                      },
-                    })
-                  }
-                >
-                  {label(type)}
-                </Button>
-              ))}
-            </Stack>
-          ) : (
-            <Alert severity="info">{t("Administrator access required.")}</Alert>
-          )}
-        </Panel>
-      )}
+      {tab === groups.length + 2 && <Power />}
       {isAdmin && tab === groups.length + 3 && <Updates />}
-      {confirm && (
-        <Confirm
-          {...confirm}
-          onClose={() => setConfirm(null)}
-          onConfirm={async () => {
-            const result = await api(confirm.url, {
-              method: "POST",
-              body: confirm.body,
-              timeout: 180000,
-            });
-            action.setNotice({
-              severity: "info",
-              text: result.message,
-            });
-            tls.refresh();
-            return result;
-          }}
-        />
-      )}
     </>
   );
 }
