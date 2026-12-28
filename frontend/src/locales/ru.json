@@ -1612,5 +1612,9 @@
   "This computer does not report voltage drops, so there is no history. On a Raspberry Pi this may depend on the system image.": "Этот компьютер не сообщает о просадках напряжения, поэтому истории нет. На Raspberry Pi это может зависеть от образа системы.",
   "{0} restarted the service": "{0}: перезапуск службы",
   "Service restart scheduled.": "Перезапуск службы запланирован.",
-  "Rovers connected now: {0}. Any of these actions interrupts corrections.": "Сейчас подключено роверов: {0}. Любое из этих действий прервёт поправки."
+  "Rovers connected now: {0}. Any of these actions interrupts corrections.": "Сейчас подключено роверов: {0}. Любое из этих действий прервёт поправки.",
+  "Wi-Fi signal": "Сигнал Wi-Fi",
+  "Weak": "Слабый",
+  "Fair": "Средний",
+  "Good": "Хороший"
 }

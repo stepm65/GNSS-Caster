@@ -199,7 +199,7 @@ function StationCard({ station, live, error }) {
     </Panel>
   );
 }
-function Tile({ name, value, unit, caption, tone, level }) {
+function Tile({ name, value, unit, caption, tone, level, warn = level > 90 }) {
   return (
     <Box
       sx={(th) => ({
@@ -226,7 +226,7 @@ function Tile({ name, value, unit, caption, tone, level }) {
             bgcolor:
               value == null
                 ? "text.disabled"
-                : level > 90
+                : warn
                   ? "error.main"
                   : "success.main",
           }}
@@ -271,6 +271,24 @@ function Tile({ name, value, unit, caption, tone, level }) {
         />
       )}
     </Box>
+  );
+}
+// The same limits as in the warning about a weak link.
+function WifiTile({ wifi }) {
+  const signal = wifi.signal_dbm,
+    weak = signal <= -75;
+  const quality = weak ? t("Weak") : signal < -70 ? t("Fair") : t("Good");
+  return (
+    <Tile
+      name={t("Wi-Fi signal")}
+      value={signal}
+      unit=" dBm"
+      // -50 dBm and better is a full scale, -100 is nothing.
+      level={Math.min(100, Math.max(0, 2 * (signal + 100)))}
+      warn={weak}
+      caption={[quality, wifi.ssid].filter(Boolean).join(" · ")}
+      tone={weak ? "error.main" : "info.main"}
+    />
   );
 }
 function uptime(seconds) {
@@ -618,7 +636,10 @@ export function Dashboard() {
           sx={{
             display: "grid",
             gap: 1.75,
-            gridTemplateColumns: { xs: "1fr 1fr", lg: "repeat(4,1fr)" },
+            gridTemplateColumns: {
+              xs: "1fr 1fr",
+              lg: `repeat(${res.wifi ? 5 : 4},1fr)`,
+            },
           }}
         >
           <Tile
@@ -651,6 +672,7 @@ export function Dashboard() {
             unit=" °C"
             caption={t("Caster computer")}
           />
+          {res.wifi && <WifiTile wifi={res.wifi} />}
         </Box>
       </Section>
       <Typography variant="caption" color="text.secondary">
