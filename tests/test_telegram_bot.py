@@ -1,0 +1,246 @@
+"""The Telegram bot and the watch over power and Wi-Fi: no network, no caster."""
+from contextlib import nullcontext
+import json
+import sys
+import time
+from types import ModuleType, SimpleNamespace as NS
+import unittest
+from unittest.mock import Mock, patch
+
+from test_security_regressions import SOURCE
+
+
+def module(name):
+    return SOURCE.split(f"cat > $APP/{name}.py << 'EOF'\n", 1)[1].split('\nEOF\n', 1)[0]
+
+
+ROVER = {
+    'rover_id': 3, 'rover': 'r <1>', 'online': True, 'fresh': True, 'base': 'B', 'distance': 67.2, 'x': 1.0, 'y': 2.0, 'h': 3.0,
+    'fix': {'quality': 4, 'satellites': 28, 'age': 1.0, 'hdop': 0.6}, 'problem': '', 'standing': None,
+    'settings': {'record': False, 'pole': 2.0}}
+POINT = {
+    'id': 9, 'name': '15', 'code': 'a&b', 'started': 1_800_000_000, 'ended': 1_800_000_020, 'spread': 0.006, 'readings': 9, 'satellites': 28,
+    'pole': 2.0, 'rover': 'r', 'lat': 53.1, 'lon': 83.2, 'x': 611222.2, 'y': 2333444.9, 'h': 136.5, 'distance': None, 'visit': None}
+
+
+class BotTests(unittest.TestCase):
+    def setUp(self):
+        self.calls, self.answers, self.saved, self.updates = [], {}, {}, []
+        self.settings = {'token': 't', 'chat_id': '5', 'admin_id': '5', 'enabled': True, 'commands_enabled': True, 'language': 'en',
+                         'points': True, 'muted_until': 0, 'events': {}}
+        notify = ModuleType('app.notify')
+        exec(compile(module('notify'), 'notify.py', 'exec'), notify.__dict__)
+        notify.load_settings = lambda app: {**self.settings, 'events': dict(self.settings['events'])}
+        notify._call = self.call
+        notify._set_setting = self.save
+        self.notify = notify
+        self.survey = NS(live=lambda: [ROVER], points=lambda since, rover, limit: ([POINT], {}), point=lambda i: (POINT if i == 9 else None, {}),
+                         configure=Mock(return_value={'pole': 2.086}), rename=Mock(), file=Mock())
+        app = ModuleType('app')
+        app.notify, app.geo = notify, NS(title=lambda system: 'MSK')
+        app.__path__ = []
+        self.journal = Mock()
+        fakes = {
+            'app': app, 'app.notify': notify, 'app.geo': app.geo, 'app.version': NS(__version__='9.9.9'),
+            'app.bluetooth': NS(), 'app.bluetooth.core': NS(bluetooth_manager=NS(
+                get_readiness=lambda: {'ready': True, 'stations': [{'name': 'B', 'ready': True, 'satellites': 32, 'issues': []}], 'issues': []},
+                get_status=lambda: {'stations': []})),
+            'app.quality': NS(quality_monitor=NS(journal=self.journal, day_availability=lambda: {})),
+            'app.health': NS(host_health=NS(status=lambda: {'power': {'weak': True, 'low': False, 'supported': True, 'last': 0},
+                                                            'wifi': {'weak': False, 'signal': None}}))}
+        patcher = patch.dict(sys.modules, fakes)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.ns = {'__name__': 'bot'}
+        exec(compile(module('bot'), 'bot.py', 'exec'), self.ns)
+        self.helper = self.ns['_helper'] = Mock(return_value=NS(returncode=0, stderr=''))
+        self.bot = self.ns['Bot'](NS(app_context=nullcontext, extensions={'survey': self.survey}))
+        self.number = 0
+
+    def call(self, token, method, params, timeout=15):
+        self.calls.append((method, params))
+        if method == 'getUpdates' and 'limit' not in params:
+            batch, self.updates = self.updates, []
+            return {'ok': True, 'result': batch}
+        return self.answers.get(method, {'ok': True, 'result': {}})
+
+    def save(self, app, key, value):
+        self.saved[key] = value
+        target = {'telegram_enabled': 'enabled', 'telegram_muted_until': 'muted_until'}.get(key)
+        if target:
+            self.settings[target] = value == 'true' if target == 'enabled' else int(value)
+        else:
+            self.settings['events'][key] = value == 'true'
+
+    def give(self, update):
+        self.number += 1
+        self.calls.clear()
+        self.updates.append({'update_id': self.number, **update})
+        self.assertTrue(self.bot.poll(self.settings))
+        return [call for call in self.calls if call[0] != 'getUpdates' and call[0] != 'setMyCommands']
+
+    def tap(self, path, kind='private', person=7, chat=5):
+        return self.give({'callback_query': {'id': 'q', 'data': path, 'from': {'id': person, 'username': 'ann'},
+                                             'message': {'message_id': 4, 'chat': {'id': chat, 'type': kind}}}})
+
+    def say(self, text, kind='private', person=7, chat=5, age=0):
+        return self.give({'message': {'text': text, 'from': {'id': person}, 'chat': {'id': chat, 'type': kind}, 'date': int(time.time()) - age}})
+
+    def test_every_screen_opens_in_both_languages_and_fits_telegram(self):
+        for language in ('en', 'ru'):
+            self.settings['language'] = language
+            for path in ('home', 'stations', 'rovers', 'rover:3', 'points', 'points:7:0', 'point:9', 'server', 'events', 'mute',
+                         'ask:reboot', 'help', 'ready', 'status', 'restart'):
+                with self.subTest(path, language=language):
+                    answer, shown = self.tap(path)
+                    self.assertEqual((answer[0], shown[0]), ('answerCallbackQuery', 'editMessageText'))
+                    self.assertEqual(shown[1]['message_id'], 4)
+                    for row in json.loads(shown[1]['reply_markup'])['inline_keyboard']:
+                        for button in row:
+                            self.assertLessEqual(len(button['callback_data'].encode()), 64)
+                    self.assertEqual(bool(set('абвгдежзиклмнопрстуя') & set(shown[1]['text'].lower())), language == 'ru', shown[1]['text'])
+        self.assertIn('r &lt;1&gt;', self.tap('rover:3')[1][1]['text'])
+        self.assertIn('a&amp;b', self.tap('point:9')[1][1]['text'])
+        self.assertIn('Weak power', self.tap('home')[1][1]['text'].replace('Слабое питание', 'Weak power'))
+
+    def test_the_message_changes_in_place_or_is_sent_anew(self):
+        self.answers['editMessageText'] = {'ok': False, 'description': 'Bad Request: message is not modified'}
+        self.assertEqual([m for m, _ in self.tap('home')], ['answerCallbackQuery', 'editMessageText'])
+        self.answers['editMessageText'] = {'ok': False, 'description': 'Bad Request: message to edit not found'}
+        self.assertEqual(self.tap('home')[-1][0], 'sendMessage')
+
+    def test_strangers_old_commands_and_junk(self):
+        self.assertEqual(self.say('/status', chat=6), [])
+        self.assertEqual(self.tap('power:reboot', chat=6), [])
+        self.assertEqual(self.say('/reboot_confirm', age=3600), [])
+        self.assertEqual(self.say('hello'), [])
+        for path in ('', 'x', 'rover:x', 'rover:99', 'record:', 'record:x:1', 'quiet:x', 'event:zzz', 'file:exe:1', 'point:1', 'points:z:z'):
+            with self.subTest(path):
+                self.tap(path)
+        self.helper.assert_not_called()
+        self.assertEqual(self.saved, {})
+
+    def test_power_asks_first_and_is_never_done_twice(self):
+        self.tap('reboot')
+        self.helper.assert_not_called()
+        self.tap('power:reboot')
+        self.helper.assert_called_once_with(['reboot-host'])
+        # Telegram is told that the tap is done before the machine goes down.
+        done = [params for method, params in self.calls if method == 'getUpdates' and params.get('limit') == 1]
+        self.assertEqual(done[0]['offset'], self.number + 1)
+
+    def test_in_a_group_only_its_administrators_change_things(self):
+        self.answers['getChatMember'] = {'ok': True, 'result': {'status': 'member'}}
+        for path in ('power:restart', 'backup', 'event:backup', 'quiet:off', 'record:3:1', 'pole:3', 'name:9'):
+            for kind in ('supergroup', 'channel'):
+                with self.subTest(path, kind=kind):
+                    answer = self.tap(path, kind)[-1]
+                    self.assertEqual((answer[0], answer[1]['show_alert']), ('answerCallbackQuery', 'true'))
+        self.answers['getChatMember'] = {'ok': False}
+        self.tap('power:restart', 'group', person=8)
+        self.tap('power:restart', 'group', person='')
+        self.helper.assert_not_called()
+        self.survey.configure.assert_not_called()
+        self.assertEqual((self.saved, self.bot.waiting), ({}, {}))
+        self.assertIn('Ready', self.tap('home', 'group')[-1][1]['text'])
+        self.answers['getChatMember'] = {'ok': True, 'result': {'status': 'creator'}}
+        self.tap('power:restart', 'group', person=9)
+        self.helper.assert_called_once_with(['restart-service'])
+
+    def test_points_stay_closed_until_allowed(self):
+        self.settings['points'] = False
+        for path in ('points', 'point:9', 'map:9', 'file:kml:0', 'name:9', 'home', 'rover:3', 'help'):
+            sent = json.dumps(self.tap(path))
+            for secret in ('611222', '53.1', '2333444', 'a&'):
+                self.assertNotIn(secret, sent, path)
+        self.survey.file.assert_not_called()
+
+    def test_questions_and_answers(self):
+        self.tap('pole:3')
+        self.assertTrue(json.loads(self.calls[-2][1]['reply_markup'])['force_reply'])
+        self.say('2,086', person=8)     # somebody else in the same chat
+        self.survey.configure.assert_not_called()
+        self.survey.configure.side_effect = ValueError
+        self.say('two')
+        self.survey.configure.side_effect = None
+        self.say('2,086 m')
+        self.assertEqual(self.survey.configure.call_args.args, (3, {'pole': '2,086'}))
+        self.tap('name:9')
+        self.say('16, corner')
+        self.assertEqual(self.survey.rename.call_args.args, (9, {'name': '16', 'code': ' corner'}))
+        self.tap('name:9')
+        self.say('/status')             # a command drops the question
+        self.assertEqual(self.say('17'), [])
+
+    def test_quiet_hours(self):
+        self.tap('quiet:60')
+        self.assertAlmostEqual(self.settings['muted_until'], time.time() + 3600, delta=5)
+        enabled = self.notify.NotificationOutbox.enabled
+        self.assertFalse(enabled(self.settings, 'notify_station_up'))
+        for urgent in ('notify_station_silent', 'notify_station_error', 'notify_power', 'notify_security', 'notify_backup'):
+            self.assertTrue(enabled(self.settings, urgent))
+        self.tap('quiet:0')
+        self.assertTrue(enabled(self.settings, 'notify_station_up'))
+        self.tap('quiet:off')
+        self.assertFalse(enabled(self.settings, 'notify_power'))
+        self.tap('quiet:morning')
+        self.assertEqual(time.localtime(self.settings['muted_until']).tm_hour, 8)
+        self.assertTrue(self.settings['enabled'])
+
+    def test_installed_and_wired(self):
+        for name in ('bot', 'health'):
+            self.assertIn(f'repair_installed_app_file_from_installer "{name}.py"', SOURCE)
+        self.assertEqual(SOURCE.count("('telegram_points', 'false',"), 2)
+        for key in ('notify_power', 'notify_wifi', 'notify_point'):
+            self.assertEqual(SOURCE.count(f"('{key}', 'true',"), 2)
+
+
+class HealthTests(unittest.TestCase):
+    def setUp(self):
+        self.ns = {'__name__': 'health'}
+        exec(compile(module('health'), 'health.py', 'exec'), self.ns)
+        self.health = self.ns['HostHealth']()
+
+    def test_weak_power_is_told_once_and_ends_after_an_hour(self):
+        judge = self.health.judge_power
+        self.assertEqual([judge(low, at) for at, low in enumerate((True, False, True, False))], [''] * 4)
+        self.assertEqual([judge(True, 10), judge(True, 12), judge(True, 14)], ['weak', '', ''])
+        self.assertEqual([judge(False, 3000), judge(False, 3700), judge(False, 9000)], ['', 'fine', ''])
+        self.assertEqual(self.health.power['drops'], 3)
+
+    def test_rare_dips_and_no_sensor(self):
+        self.assertEqual({self.health.judge_power(at % 700 == 0, at) for at in range(0, 7000, 2)}, {''})
+        self.health.judge_power(None, 8000)
+        self.assertIs(self.health.power['supported'], False)
+
+    def test_wifi_needs_five_minutes_and_a_margin(self):
+        judge = self.health.judge_wifi
+        told = [judge(('wlan0', -90 if at % 100 else -60), at) for at in range(0, 900, 10)]
+        self.assertEqual(set(told), {''})  # Jumps are not a weak link.
+        told = [judge(('wlan0', -80), at) for at in range(1000, 1700, 10)]
+        self.assertEqual([x for x in told if x], ['weak'])
+        self.assertEqual({judge(('wlan0', -72), at) for at in range(2000, 3000, 10)}, {''})
+        self.assertEqual([x for x in (judge(('wlan0', -65), at) for at in range(3000, 3400, 10)) if x], ['fine'])
+
+    def test_reading_the_machine(self):
+        files = {
+            '/proc/net/route': 'Iface Destination Gateway Flags RefCnt Use Metric Mask\n'
+                               'eth0 00000000 0100A8C0 0003 0 0 {} 00000000 0 0 0\nwlan0 00000000 0100A8C0 0003 0 0 600 00000000 0 0 0\n',
+            '/proc/net/wireless': 'a\nb\n wlan0: 0000   30.  -78.  -256        0\n'}
+        for metric, expected in ((100, None), (700, ('wlan0', -78))):
+            self.ns['_read'] = lambda path: files.get(path, '').format(metric) or None
+            self.assertEqual(self.ns['read_wifi'](), expected)
+        self.ns['_read'] = lambda path: None
+        self.assertIsNone(self.ns['read_wifi']())
+        for alarm, expected in (('1\n', True), ('0\n', False)):
+            sensor = {'/sys/class/hwmon/hwmon1/name': 'rpi_volt\n', '/sys/class/hwmon/hwmon1/in0_lcrit_alarm': alarm}
+            self.ns.update(_read=sensor.get, glob=NS(glob=lambda pattern: [p for p in sensor if p.endswith('name') and 'hwmon' in pattern]))
+            self.assertIs(self.ns['read_low_voltage'](), expected)
+        self.ns.update(_read=lambda path: '0x50005\n', glob=NS(glob=lambda pattern: ['x'] if 'throttled' in pattern else []))
+        self.assertIs(self.ns['read_low_voltage'](), True)
+        self.ns['glob'] = NS(glob=lambda pattern: [])
+        self.assertIsNone(self.ns['read_low_voltage']())
+
+
+if __name__ == '__main__':
+    unittest.main()

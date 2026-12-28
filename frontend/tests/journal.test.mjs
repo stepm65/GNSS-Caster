@@ -46,6 +46,12 @@ test("technical records become sentences in both languages", () => {
       "admin: изменён ровер Ровер 1",
     ],
     ["Admin admin POST /api/rovers/4/delete", "admin: удалён ровер № 4"],
+    [
+      "Telegram bot, step: recording of points of rover r 1 switched on",
+      "step: включена запись точек ровера r 1, из Telegram",
+    ],
+    ["Telegram bot, step: reboot", "step: перезагрузка из Telegram-бота"],
+    ["The Wi-Fi signal is weak: -80 dBm", "Слабый Wi-Fi: -80 dBm"],
     ["Admin admin POST /api/something/new", "admin: внесено изменение"],
     [
       "Rover rover1 connected to BASE88 from 192.0.2.7",

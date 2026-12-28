@@ -27,27 +27,6 @@ class TelegramLanguageTests(unittest.TestCase):
                 self.assertEqual(self.ns['load_settings'](app)['language'], expected)
         self.assertIn('telegram_language', self.ns['SETTING_KEYS'])
 
-    def test_help_and_confirmation_keep_command_identifiers(self):
-        handle = self.ns['_handle_command']
-        english = handle(None, {'language': 'en'}, '/help')
-        russian = handle(None, {'language': 'ru'}, '/help')
-        self.assertIn('Tap a button', english)
-        self.assertIn('Нажмите кнопку', russian)
-        self.assertIn('/restart', russian)
-        for command in ('restart', 'reboot'):
-            message, keyboard = handle(None, {'language': 'ru'}, '/' + command)
-            self.assertNotIn('Rovers will lose', message)
-            buttons = keyboard['inline_keyboard'][0]
-            self.assertEqual(buttons[0]['callback_data'], command + '_confirm')
-            self.assertEqual(buttons[1], {'text': 'Отмена', 'callback_data': 'help'})
-
-    def test_keyboard_translation_does_not_mutate_shared_english_keyboard(self):
-        original = self.ns['MAIN_KEYBOARD']
-        russian = self.ns['localize_keyboard'](original, 'ru')
-        self.assertEqual(original['inline_keyboard'][0][0]['text'], '✅ Ready?')
-        self.assertEqual(russian['inline_keyboard'][0][0]['text'], '✅ Готовность')
-        self.assertEqual(russian['inline_keyboard'][0][0]['callback_data'], 'ready')
-
     def test_event_notifications_preserve_names_and_fall_back(self):
         tr = self.ns['translate_bot']
         name = 'Base <b>1</b> {name}'

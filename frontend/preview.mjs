@@ -58,7 +58,7 @@ createServer(async (req, res) => {
     username: "admin",
     userId: 1,
     role: url.searchParams.get("role") || "admin",
-    version: "3.13.2",
+    version: "3.14.0",
     preview: true,
     messages: [],
     error: null,

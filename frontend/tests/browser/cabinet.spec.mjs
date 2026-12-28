@@ -487,3 +487,17 @@ test("rover without an expiry date is shown as unlimited", async ({ page }) => {
   await page.goto("/rovers");
   await expect(page.getByRole("cell", { name: "No expiry" })).toBeVisible();
 });
+
+test("weak power and Wi-Fi are shown on the overview", async ({ page }) => {
+  await page.route("**/api/status", (route) => {
+    const body = structuredClone(fixture("/api/status"));
+    body.resources.health = {
+      power: { supported: true, weak: true },
+      wifi: { signal: -81, weak: true },
+    };
+    return route.fulfill({ json: body });
+  });
+  await page.goto("/dashboard");
+  await expect(page.getByText(/^Weak power: the voltage/)).toBeVisible();
+  await expect(page.getByText(/^Weak Wi-Fi: -81 dBm/)).toBeVisible();
+});

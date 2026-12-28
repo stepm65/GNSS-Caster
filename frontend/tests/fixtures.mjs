@@ -149,6 +149,7 @@ export const settings = {
   telegram_language: setting("en"),
   telegram_commands_enabled: setting(false),
   telegram_send_backup: setting(true),
+  telegram_points: setting(false),
   notify_station_up: setting(true),
   notify_station_down: setting(true),
   notify_station_error: setting(true),
@@ -300,7 +301,7 @@ export function fixture(pathname) {
       system: {
         hostname: "caster.local",
         platform: "Linux",
-        version: "3.13.2",
+        version: "3.14.0",
       },
       resources: {
         cpu_percent: 12.8,
@@ -309,6 +310,16 @@ export function fixture(pathname) {
         cpu_temp_c: 44.2,
         fan_status: "ON",
         wifi: { signal_dbm: -48, ssid: "Field network" },
+        health: {
+          power: {
+            supported: true,
+            low: false,
+            weak: false,
+            last: 0,
+            drops: 0,
+          },
+          wifi: { interface: "wlan0", signal: -48, weak: false },
+        },
       },
       database: {
         base_stations: 1,

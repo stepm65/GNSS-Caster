@@ -2,7 +2,7 @@
 
 NTRIP caster and receiver management for Raspberry Pi and Linux, with an English/Russian React + Material UI web cabinet.
 
-**Current source version: 3.13.2** (points measured by a rover, see [changes](CHANGES.md); not yet checked on the device). Version 3.4.1 was upgraded and checked on the reference Raspberry Pi 4 on 2026-11-04, with the base station switched off. Settings preservation, web services and isolated authentication/upload checks passed; live corrections, restore/rollback and web-driven release installation still require hardware validation. See the [repair validation record](REPAIR_TEST_PLAN.md), [implementation progress](IMPLEMENTATION.md), [product review](PRODUCT_REVIEW.md) and [3.3.0 local validation](validation/audit/REPORT.md).
+**Current source version: 3.14.0** (a new Telegram bot, see [changes](CHANGES.md); not yet checked on the device). Version 3.4.1 was upgraded and checked on the reference Raspberry Pi 4 on 2026-11-04, with the base station switched off. Settings preservation, web services and isolated authentication/upload checks passed; live corrections, restore/rollback and web-driven release installation still require hardware validation. See the [repair validation record](REPAIR_TEST_PLAN.md), [implementation progress](IMPLEMENTATION.md), [product review](PRODUCT_REVIEW.md) and [3.3.0 local validation](validation/audit/REPORT.md).
 
 ![GNSS Caster overview with sample data](validation/ui/overview-desktop.png)
 
@@ -76,6 +76,12 @@ After installing 3.3.0 or later, use **System settings → Updates** to check pu
 Click **RU** or **EN** in the header or on the sign-in page. The browser remembers this choice; switching languages keeps unsaved form values. Dates, numbers and Material UI controls follow the selected language.
 
 The Telegram bot has an independent setting: **System settings → Notifications → Telegram bot language** (in Russian: **Системные настройки → Уведомления → Язык Telegram-бота**). Save notifications to apply it to subsequent bot replies, alerts and backup messages without restarting the service. Existing installations default to English. Command names such as `/status`, receiver commands, identifiers and raw technical logs remain unchanged.
+
+## Telegram bot
+
+Send `/start` to the bot from the administrator chat. One message shows the readiness, stations, rovers, warnings and changes in place; buttons open the rovers (recording of points, pole height), the server, the choice of messages and quiet hours. Urgent messages come during the quiet hours too. In a group any member may look, but only administrators of the group may change anything. Points, coordinates and files (TXT, CSV, KML) are hidden until **System settings → Notifications → Points and coordinates in the bot** is on: they pass through the servers of Telegram.
+
+The caster also watches its own power (Raspberry Pi) and Wi-Fi and warns in Telegram, on the overview page and in the journal.
 
 ## Local development
 

@@ -61,6 +61,8 @@ const names = {
   power: "Backups and maintenance",
   tls: "Certificates",
   audit: "Changes of settings",
+  telegram: "Telegram bot",
+  system: "Power and network",
 };
 const words = { INFO: "Event", WARNING: "Attention", ERROR: "Error" };
 const empty = {
