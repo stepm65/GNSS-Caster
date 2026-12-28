@@ -90,7 +90,7 @@ const EVENTS = [
     "Rover % disconnected from %",
   ],
   [
-    /^The power supply is too weak: the voltage keeps dropping$/,
+    /^The power supply is too weak: the voltage (?:keeps dropping|stays low)$/,
     "Weak power: the voltage keeps dropping",
     "The power supply is too weak%",
     () => ({

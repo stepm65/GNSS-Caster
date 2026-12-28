@@ -203,12 +203,22 @@ function Supply({ power, days, setDays }) {
   const total = bars.reduce((sum, bar) => sum + bar.drops, 0),
     last = Math.max(...bars.map((bar) => bar.last)),
     watched = bars.some((bar) => bar.seen);
-  const state = power.low
-    ? ["error.main", t("The voltage is too low right now")]
-    : power.weak
-      ? ["warning.main", t("The power is weak: the voltage keeps dropping")]
-      : ["success.main", t("The voltage is fine now")];
-  const Icon = power.low || power.weak ? WarningAmber : CheckCircleOutline;
+  const state = !power.supported
+    ? ["text.secondary", t("No data from the sensor now")]
+    : power.low
+      ? ["error.main", t("The voltage is too low right now")]
+      : power.weak
+        ? [
+            "warning.main",
+            power.reason === "low"
+              ? t("The power is weak: the voltage stays low")
+              : t("The power is weak: the voltage keeps dropping"),
+          ]
+        : ["success.main", t("The voltage is fine now")];
+  const Icon =
+    !power.supported || power.low || power.weak
+      ? WarningAmber
+      : CheckCircleOutline;
   return (
     <Panel
       title={t("Power supply")}
@@ -320,18 +330,23 @@ const actions = () => [
 
 // Another process answering means that the restart is over; an answer of the
 // old one in the first seconds means nothing.
-function useReturn(waiting, process, onBack) {
+// The old process still answering after half a minute means that the guard has
+// refused at the last moment: a rover came or field work began.
+function useReturn(waiting, process, onBack, onRefused) {
   const [late, setLate] = useState(false);
   useEffect(() => {
     setLate(false);
-    if (!waiting?.minutes) return;
+    if (!waiting) return;
     let active = true,
       timer;
-    const limit = Date.now() + waiting.minutes * 60000;
+    const start = Date.now(),
+      limit = start + (waiting.minutes || Infinity) * 60000;
     const look = async () => {
       try {
         const answer = await api("/api/system/power", { background: true });
-        if (active && answer.process !== process) return onBack();
+        if (!active) return;
+        if (answer.process !== process) return onBack();
+        if (Date.now() - start > 30000) return onRefused();
       } catch {
         // The caster is away, as it should be.
       }
@@ -352,21 +367,34 @@ function Actions({ power, refresh }) {
   const { isAdmin } = useContext(Session);
   const [asked, setAsked] = useState(null),
     [started, setStarted] = useState(null),
-    [back, setBack] = useState(false);
+    [result, setResult] = useState("");
   const list = actions();
   const waiting = list.find((item) => item.id === started?.id);
-  const late = useReturn(started, started?.process, () => {
-    setStarted(null);
-    setBack(true);
-    refresh();
-  });
-  const rovers = power?.rovers;
-  const effect =
-    rovers > 0
-      ? t("Rovers connected now: {0}. They will lose corrections.", [
-          number(rovers),
-        ])
-      : t("No rovers are connected now.");
+  const late = useReturn(
+    started,
+    started?.process,
+    () => {
+      setStarted(null);
+      setResult("back");
+      refresh();
+    },
+    () => {
+      setStarted(null);
+      setResult("refused");
+      refresh();
+    },
+  );
+  const blocked =
+    power?.blocked === "field"
+      ? t(
+          "Field work is on, so these actions are closed. Finish field work first.",
+        )
+      : power?.blocked === "rovers"
+        ? t(
+            "Rovers connected now: {0}. While they receive corrections, these actions are closed. Disconnect the rovers first.",
+            [number(power.rovers)],
+          )
+        : "";
   if (!isAdmin)
     return (
       <Panel title={t("Restart and shutdown")} sx={{ mt: 3 }}>
@@ -378,12 +406,7 @@ function Actions({ power, refresh }) {
     <Panel
       title={t("Restart and shutdown")}
       caption={
-        rovers > 0
-          ? t(
-              "Rovers connected now: {0}. Any of these actions interrupts corrections.",
-              [number(rovers)],
-            )
-          : power && effect
+        power && !blocked ? t("No rovers are connected now.") : undefined
       }
       sx={{ mt: 3 }}
     >
@@ -398,9 +421,31 @@ function Actions({ power, refresh }) {
             {waiting.minutes && !late && <LinearProgress sx={{ mt: 1.5 }} />}
           </Alert>
         )}
-        {back && !waiting && (
-          <Alert severity="success" sx={{ mb: 2 }}>
-            {t("The caster is working again.")}
+        {result === "back" && !waiting && (
+          <Alert
+            severity="success"
+            sx={{ mb: 2 }}
+            action={
+              <Button size="small" color="inherit" href="/dashboard">
+                {t("Overview")}
+              </Button>
+            }
+          >
+            {t(
+              "The caster is working again. Check on the overview that the stations send corrections.",
+            )}
+          </Alert>
+        )}
+        {result === "refused" && !waiting && (
+          <Alert severity="warning" sx={{ mb: 2 }}>
+            {t(
+              "Nothing was restarted: a rover connected or field work began at the last moment.",
+            )}
+          </Alert>
+        )}
+        {blocked && !waiting && (
+          <Alert severity="info" sx={{ mb: 2 }}>
+            {blocked}
           </Alert>
         )}
       </Box>
@@ -431,7 +476,7 @@ function Actions({ power, refresh }) {
           <Button
             variant="outlined"
             color={item.danger ? "error" : "inherit"}
-            disabled={Boolean(waiting)}
+            disabled={Boolean(waiting || blocked || !power)}
             onClick={() => setAsked(item.id)}
             sx={{
               minWidth: 160,
@@ -447,7 +492,7 @@ function Actions({ power, refresh }) {
           title={question.title}
           word={question.word}
           description={[
-            effect,
+            t("No rovers are connected now."),
             question.warning,
             t("Make sure field work has finished."),
           ]
@@ -457,14 +502,14 @@ function Actions({ power, refresh }) {
           onConfirm={async () => {
             // The mark of the process that is about to go away.
             const { process } = await api("/api/system/power");
-            const result = await api(`/api/system/power/${question.id}`, {
+            const answer = await api(`/api/system/power/${question.id}`, {
               method: "POST",
               body: { confirm: question.id },
               timeout: 60000,
             });
-            setBack(false);
+            setResult("");
             setStarted({ id: question.id, minutes: question.minutes, process });
-            return result;
+            return answer;
           }}
         />
       )}
@@ -479,10 +524,10 @@ export default function Power() {
   return (
     <>
       <ResourceState resource={resource} />
-      {power?.supported && (
+      {power && (power.supported || power.hours.length > 0) && (
         <Supply power={power} days={days} setDays={setDays} />
       )}
-      {power && !power.supported && (
+      {power && !power.supported && !power.hours.length && (
         <Panel title={t("Power supply")}>
           <Alert severity="info">
             {t(

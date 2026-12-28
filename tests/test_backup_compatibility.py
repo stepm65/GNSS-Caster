@@ -77,6 +77,84 @@ class CompatibilityTests(unittest.TestCase):
         self.assertEqual(result['archive_sha256'],hashlib.sha256(path.read_bytes()).hexdigest())
         self.assertEqual([c['name'] for c in result['components'] if c['restored']],['config.yaml','db.sqlite'])
 
+    # -- points of the rovers ------------------------------------------------
+    def points(self, path, rows, tracks=(), recording=(), change=''):
+        with closing(sqlite3.connect(path)) as db, db:
+            for statement in backup.POINT_SCHEMA:
+                db.execute(statement)
+            for number, name, started, lat in rows:
+                db.execute("INSERT INTO point VALUES (?,3,'r',1,?,'',?,?,?,83.0,200,0,2,9,0.004,30,0.6,NULL,NULL)",
+                           (number, name, started, started + 20, lat))
+            db.executemany('INSERT INTO track VALUES (3,?,53,83,200,4)', [(ts,) for ts in tracks])
+            db.executemany('INSERT INTO recording VALUES (?,1,1,5,0.03,2)', [(rover,) for rover in recording])
+            db.executescript(change)
+
+    def test_the_schema_is_the_one_of_the_caster(self):
+        folder = {'__name__': 'points'}
+        exec(compile(SOURCE.split("cat > $APP/ntrip/points.py << 'EOF'\n", 1)[1].split('\nEOF\n', 1)[0], 'points.py', 'exec'), folder)
+        caster = folder['RoverPoints']()
+        caster.init_app(NS(config={'INSTANCE_DIR': str(self.root)}))
+        self.assertEqual(caster.points(), [])
+        own = self.root/'own.sqlite'
+        self.points(own, [])
+        for table, names in backup.POINT_TABLES.items():
+            shapes = []
+            for path in (caster.path, own):
+                with closing(sqlite3.connect(path)) as db:
+                    shapes.append([row[1:] for row in db.execute(f'PRAGMA table_info({table})')])
+            self.assertEqual(shapes[0], shapes[1])
+            self.assertEqual(tuple(row[0] for row in shapes[0]), names)
+
+    def test_points_travel_in_the_archive_and_only_missing_ones_are_added(self):
+        here = self.root/backup.POINTS
+        self.points(self.payload/backup.POINTS, [(1, 'a', 100, 53.1), (2, 'b', 200, 53.2), (3, 'c', 300, 53.3)], (100, 101), (3,))
+        self.points(here, [(1, 'renamed', 100, 53.15), (2, 'new', 900, 53.9)], (101, 900), (4,))
+        self.manifest()
+        result = backup.preview_archive(self.archive(), self.target, '3.4.1')
+        self.assertTrue(result['compatible'])
+        self.assertEqual(result['points'], {'total': 3, 'new': 2, 'tracks': 2})
+        for expected in ({'added': 2, 'kept': 1}, {'added': 0, 'kept': 3}):
+            self.assertEqual(backup.merge_points(self.payload/backup.POINTS, here), expected)
+            with closing(sqlite3.connect(here)) as db:
+                self.assertEqual(db.execute('SELECT name, started, lat FROM point ORDER BY started').fetchall(),
+                                 [('renamed', 100, 53.15), ('b', 200, 53.2), ('c', 300, 53.3), ('new', 900, 53.9)])
+                self.assertEqual(db.execute("SELECT id FROM point WHERE name='new'").fetchall(), [(2,)])
+                self.assertEqual(db.execute('SELECT ts FROM track ORDER BY ts').fetchall(), [(100,), (101,), (900,)])
+                self.assertEqual(db.execute('SELECT rover_id FROM recording').fetchall(), [(3,)])
+
+    def test_points_return_to_an_empty_caster(self):
+        source = self.payload/backup.POINTS
+        self.points(source, [(7, 'a', 100, 53.1)], (100,), (3,))
+        here = self.root/backup.POINTS
+        self.assertEqual(backup.points_info(source, here), {'total': 1, 'new': 1, 'tracks': 1})
+        here.write_bytes(b'damaged' * 900)     # must not stand in the way of the restore
+        self.assertEqual(backup.points_info(source, here)['new'], 1)
+        here.unlink()
+        backup.merge_points(source, here)
+        dump = lambda path: list(closing(sqlite3.connect(path)).thing.iterdump())
+        self.assertEqual(dump(here), dump(source))
+
+    def test_an_archive_without_points_is_still_fine(self):
+        self.assertIsNone(self.inspect()['points'])
+
+    def test_a_strange_file_of_points_is_refused_and_changes_nothing(self):
+        here = self.root/backup.POINTS
+        self.points(here, [(1, 'mine', 100, 53.1)])
+        before = here.read_bytes()
+        cases = ("CREATE TRIGGER t AFTER INSERT ON point BEGIN DELETE FROM point; END;", 'CREATE VIEW v AS SELECT 1;',
+                 'CREATE TABLE other(x);', 'ALTER TABLE point ADD COLUMN extra;', 'DROP TABLE track;', "UPDATE point SET lat='x';",
+                 'UPDATE point SET alt=9e999;', "UPDATE point SET name=x'00';", 'UPDATE point SET readings=1e15;')
+        for number, change in enumerate(cases):
+            with self.subTest(change):
+                path = self.root/f'case{number}'
+                self.points(path, [(5, 'a', 200, 53.2), (6, 'b', 300, 53.3)], change=change)
+                with self.assertRaises(backup.BackupError):
+                    backup.merge_points(path, here)
+                self.assertEqual(here.read_bytes(), before)
+        (self.payload/backup.POINTS).write_bytes(b'not a database' * 100)
+        with self.assertRaises(sqlite3.DatabaseError):
+            self.manifest()
+
     def test_future_source_or_minimum_version_is_incompatible(self):
         self.manifest('3.5.0')
         self.assertFalse(self.inspect()['compatible'])

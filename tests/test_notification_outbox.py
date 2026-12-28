@@ -157,6 +157,19 @@ class NotificationTests(unittest.TestCase):
         self.call.assert_not_called()
         self.assertEqual(self.box.status()['counts']['cancelled'], 4)
 
+    def test_points_are_cancelled_when_coordinates_are_forbidden(self):
+        self.settings['points'] = True
+        self.enqueue('p', 'place 1.0 2.0', 'notify_point')
+        self.enqueue('q', 'offline')
+        self.settings['points'] = False
+        self.box.process_one()
+        states = {row['event']: (row['state'], row['text']) for row in self.rows()}
+        self.assertEqual(states['notify_point'], ('cancelled', ''))
+        self.assertEqual(states['notify_station_down'][0], 'delivered')
+        self.assertNotIn('1.0 2.0', str(self.call.call_args_list))
+        self.enqueue('r', 'place', 'notify_point')
+        self.assertEqual(len(self.rows()), 2)
+
     def test_disabled_producer_does_not_consume_cooldown(self):
         self.settings['enabled'] = False
         self.assertFalse(self.enqueue())

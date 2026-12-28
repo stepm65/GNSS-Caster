@@ -34,10 +34,37 @@ MIN_RESTORE = '3.4.1'
 SCHEMA_VERSION = 8
 MAX_ARCHIVE = 256 * 1024 ** 2
 MAX_EXPANDED = 2 * 1024 ** 3
-FILES = {'db.sqlite', 'config.yaml', 'config.py', 'app.tar.gz'}
+POINTS = 'rover_points.sqlite'   # measured by the rovers; absent before 3.16
+FILES = {'db.sqlite', 'config.yaml', 'config.py', 'app.tar.gz', POINTS}
 PAYLOAD = FILES | {'manifest.txt', 'manifest.json'}
 LABELS = {'db.sqlite': 'Database', 'config.yaml': 'Config',
-          'config.py': 'Python Config', 'app.tar.gz': 'App Archive'}
+          'config.py': 'Python Config', 'app.tar.gz': 'App Archive', POINTS: 'Rover Points'}
+# The tables of app/ntrip/points.py. Columns that a version added later stand
+# last in 'point' and may be missing in an older file.
+POINT_TABLES = {
+    'point': ('id', 'rover_id', 'rover', 'base_id', 'name', 'code', 'started', 'ended', 'lat', 'lon', 'alt', 'geoid', 'pole',
+              'readings', 'spread', 'satellites', 'hdop', 'age', 'spread_h'),
+    'track': ('rover_id', 'ts', 'lat', 'lon', 'alt', 'quality'),
+    'recording': ('rover_id', 'record', 'track', 'hold', 'spread', 'pole'),
+}
+POINT_LATER = {'spread_h'}
+POINT_TEXT = {'rover', 'name', 'code'}
+POINT_EMPTY = {'base_id', 'satellites', 'hdop', 'age', 'spread_h'}
+POINT_SCHEMA = (
+    '''CREATE TABLE IF NOT EXISTS point (
+        id INTEGER PRIMARY KEY, rover_id INTEGER NOT NULL, rover TEXT NOT NULL, base_id INTEGER,
+        name TEXT NOT NULL, code TEXT NOT NULL DEFAULT '', started INTEGER NOT NULL, ended INTEGER NOT NULL,
+        lat REAL NOT NULL, lon REAL NOT NULL, alt REAL NOT NULL, geoid REAL NOT NULL, pole REAL NOT NULL,
+        readings INTEGER NOT NULL, spread REAL NOT NULL, satellites INTEGER, hdop REAL, age REAL, spread_h REAL)''',
+    'CREATE INDEX IF NOT EXISTS point_started ON point(started)',
+    '''CREATE TABLE IF NOT EXISTS track (
+        rover_id INTEGER NOT NULL, ts INTEGER NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL,
+        alt REAL NOT NULL, quality INTEGER NOT NULL)''',
+    'CREATE INDEX IF NOT EXISTS track_rover ON track(rover_id, ts)',
+    '''CREATE TABLE IF NOT EXISTS recording (
+        rover_id INTEGER PRIMARY KEY, record INTEGER NOT NULL, track INTEGER NOT NULL,
+        hold REAL NOT NULL, spread REAL NOT NULL, pole REAL NOT NULL)''',
+)
 
 
 class BackupError(ValueError):
@@ -186,6 +213,109 @@ def database_info(path, *, check=True):
         return {'migration': max(migrations, default=0), 'schema_sha256': schema_hash, 'counts': counts}
 
 
+def open_points(path):
+    """Read-only, after making sure that it is the file it should be."""
+    regular_file(path)
+    db = sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True, timeout=5)
+    try:
+        db.execute('PRAGMA query_only=ON')
+        db.execute('PRAGMA trusted_schema=OFF')
+        deadline = time.monotonic() + 60
+        db.set_progress_handler(lambda: int(time.monotonic() > deadline), 10000)
+        db.execute('BEGIN')
+        objects = db.execute("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").fetchall()
+        if any(kind not in ('table', 'index') or 'VIRTUAL TABLE' in str(sql).upper() for kind, _, sql in objects):
+            raise BackupError('The file of rover points has unsupported objects')
+        if {name for kind, name, _ in objects if kind == 'table'} != POINT_TABLES.keys():
+            raise BackupError('The file of rover points has unsupported tables')
+        for table, wanted in POINT_TABLES.items():
+            columns = {row[1] for row in db.execute(f'PRAGMA table_xinfo({table})')}
+            if columns - set(wanted) or set(wanted) - columns - POINT_LATER:
+                raise BackupError('The file of rover points has unsupported columns')
+        if db.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
+            raise BackupError('The file of rover points is damaged')
+        return db
+    except BaseException:
+        db.close()
+        raise
+
+
+def point_rows(db, table):
+    """Rows as dictionaries, each value of the kind that the caster writes."""
+    columns = [row[1] for row in db.execute(f'PRAGMA table_xinfo({table})')]
+    for row in db.execute(f'SELECT {",".join(columns)} FROM {table} ORDER BY rowid'):
+        item = dict(zip(columns, row))
+        for key, value in item.items():
+            if value is None and key in POINT_EMPTY:
+                continue
+            if key in POINT_TEXT:
+                good = isinstance(value, str) and len(value) <= 200
+            else:
+                good = type(value) in (int, float) and abs(value) < 1e12
+            if not good:
+                raise BackupError('The file of rover points has wrong values')
+        yield {**dict.fromkeys(POINT_TABLES[table]), **item}
+
+
+def points_info(source, target):
+    """What the archive holds and how much of it this caster does not have."""
+    with closing(open_points(source)) as db:
+        tracks = db.execute('SELECT COUNT(*) FROM track').fetchone()[0]
+        keys = {(row['rover'], row['started']) for row in point_rows(db, 'point')}
+        for table in ('track', 'recording'):
+            for _ in point_rows(db, table):
+                pass
+        total = db.execute('SELECT COUNT(*) FROM point').fetchone()[0]
+    if not Path(target).exists():
+        return {'total': total, 'new': len(keys), 'tracks': tracks}
+    with closing(sqlite3.connect(Path(target).resolve().as_uri() + '?mode=ro', uri=True, timeout=5)) as db:
+        try:
+            keys -= set(db.execute('SELECT rover, started FROM point'))
+        except sqlite3.DatabaseError as error:
+            # Empty, or damaged: then the restore sets it aside and adds all.
+            if isinstance(error, sqlite3.OperationalError) and 'no such table' not in str(error):
+                raise
+    return {'total': total, 'new': len(keys), 'tracks': tracks}
+
+
+def merge_points(source, target):
+    """Add what this caster does not have. Its own points stay as they are:
+    they may be newer, renamed or averaged longer than in the archive.
+
+    A rover cannot begin two points in one second, so its name and the
+    beginning tell a point. The settings of recording follow the archive, as
+    all other settings do. The caster must be stopped.
+    """
+    with closing(open_points(source)) as old, closing(sqlite3.connect(target, timeout=5)) as db:
+        with db:
+            db.execute('BEGIN IMMEDIATE')
+            for statement in POINT_SCHEMA:
+                db.execute(statement)
+            if 'spread_h' not in {row[1] for row in db.execute('PRAGMA table_xinfo(point)')}:
+                db.execute('ALTER TABLE point ADD COLUMN spread_h REAL')
+            added = kept = 0
+            for row in point_rows(old, 'point'):
+                if db.execute('SELECT 1 FROM point WHERE started=? AND rover=?', (row['started'], row['rover'])).fetchone():
+                    kept += 1
+                    continue
+                if db.execute('SELECT 1 FROM point WHERE id=?', (row['id'],)).fetchone():
+                    row['id'] = None
+                insert_row(db, 'point', row)
+                added += 1
+            for row in point_rows(old, 'track'):
+                if not db.execute('SELECT 1 FROM track WHERE rover_id=? AND ts=?', (row['rover_id'], row['ts'])).fetchone():
+                    insert_row(db, 'track', row)
+            db.execute('DELETE FROM recording')
+            for row in point_rows(old, 'recording'):
+                insert_row(db, 'recording', row)
+        return {'added': added, 'kept': kept}
+
+
+def insert_row(db, table, row):
+    names = POINT_TABLES[table]
+    db.execute(f'INSERT INTO {table}({",".join(names)}) VALUES ({",".join("?" * len(names))})', [row[name] for name in names])
+
+
 def unique_json(pairs):
     result = {}
     for key, value in pairs:
@@ -203,6 +333,8 @@ def create_manifest(payload, app_version):
     info = database_info(payload / 'db.sqlite')
     if info['migration'] != SCHEMA_VERSION:
         raise BackupError('Database schema is not supported by this backup version')
+    if (payload / POINTS).exists():
+        open_points(payload / POINTS).close()
     components = {name: {'size_bytes': regular_file(payload / name).st_size, 'sha256': digest(payload / name)}
                   for name in sorted(FILES) if (payload / name).exists()}
     manifest = {'format': FORMAT, 'format_version': FORMAT_VERSION, 'created_at': int(time.time()),
@@ -278,7 +410,8 @@ def inspect_payload(payload, target_database, app_version):
             'source_version': source_version, 'installed_version': app_version, 'created_at': created_at,
             'schema_version': archived['migration'], 'installed_schema_version': current['migration'],
             'components': [{'name': name, 'size_bytes': item['size_bytes'],
-                            'restored': name in ('db.sqlite', 'config.yaml')} for name, item in components.items()],
+                            'restored': name in ('db.sqlite', 'config.yaml', POINTS)} for name, item in components.items()],
+            'points': points_info(payload / POINTS, Path(target_database).with_name(POINTS)) if POINTS in components else None,
             'counts': archived['counts'], 'warnings': list(dict.fromkeys(warnings)), 'reasons': reasons,
             'restoration_mode': 'data-only'}
 
@@ -401,7 +534,7 @@ def main():
         resource.setrlimit(resource.RLIMIT_AS, (384 * 1024 ** 2, 384 * 1024 ** 2))
         resource.setrlimit(resource.RLIMIT_CPU, (180, 190))
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('manifest', 'preview', 'validate', 'extract', 'freeze', 'encrypt', 'decrypt'))
+    parser.add_argument('action', choices=('manifest', 'preview', 'validate', 'extract', 'freeze', 'encrypt', 'decrypt', 'points'))
     parser.add_argument('path')
     parser.add_argument('target')
     parser.add_argument('version_file', nargs='?')
@@ -409,6 +542,9 @@ def main():
     try:
         if args.action == 'freeze':
             print(freeze_archive(args.path, args.target))
+            return
+        if args.action == 'points':
+            print(json.dumps(merge_points(args.path, args.target)))
             return
         if args.action in ('encrypt', 'decrypt'):
             secret = sys.stdin.read(4097)

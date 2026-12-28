@@ -69,6 +69,13 @@ function groups(settings) {
           max: 1000,
           help: "0 — no limit. Files you uploaded yourself are not counted.",
         },
+        {
+          key: "backup_rover_points",
+          type: "boolean",
+          label: "Points and tracks of rovers in the copies",
+          wide: true,
+          help: "Without encryption, the copy for Telegram gets them only if points are allowed in the bot.",
+        },
       ],
     },
     {
