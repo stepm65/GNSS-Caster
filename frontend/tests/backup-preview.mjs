@@ -13,6 +13,7 @@ export const backupPreview = {
     { name: "config.py", size_bytes: 200, restored: false },
     { name: "app.tar.gz", size_bytes: 400000, restored: false },
   ],
+  points: { total: 128, new: 128, tracks: 900 },
   counts: { admin: 1, base_station: 1, rover: 3 },
   warnings: [],
   reasons: [],

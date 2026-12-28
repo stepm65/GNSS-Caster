@@ -20,6 +20,7 @@ import { bytes, date, KeyValues } from "../components";
 
 const names = {
   "db.sqlite": "Accounts, receivers, rovers and history",
+  "rover_points.sqlite": "Rover points",
   "config.yaml": "Server settings",
   "config.py": "Program startup settings",
   "app.tar.gz": "Application code",
@@ -234,6 +235,16 @@ export default function RestoreBackup({ filename, onClose, onStarted }) {
                   ]),
                 )}
               />
+              <Alert severity="info">
+                {preview.points
+                  ? t(
+                      "Rover points in the backup: {0}, not on the caster: {1}. Only the missing ones are added, the points on the caster stay.",
+                      [preview.points.total, preview.points.new],
+                    )
+                  : t(
+                      "This backup has no rover points. The points on the caster stay.",
+                    )}
+              </Alert>
               <Alert severity="info">
                 {t(
                   "Accounts, passwords and saved settings return to the backup date. Current sessions may end. Compatibility checks do not prove who created an archive; restore only a copy you trust.",

@@ -227,6 +227,7 @@ const points = marks
     pole: 1.8,
     readings: 18 + i,
     spread: 0.004 + i * 0.001,
+    spread_h: i ? 0.007 : null,
     satellites: 31,
     hdop: 0.6,
     age: 1,
@@ -301,7 +302,7 @@ export function fixture(pathname) {
       system: {
         hostname: "caster.local",
         platform: "Linux",
-        version: "3.15.0",
+        version: "3.16.0",
       },
       resources: {
         cpu_percent: 12.8,
@@ -624,7 +625,9 @@ export function fixture(pathname) {
       weak: false,
       now: Math.floor(Date.now() / 1000),
       process: "a1",
-      rovers: 1,
+      reason: "",
+      blocked: "",
+      rovers: 0,
       hours: Array.from({ length: 24 }, (_, i) => {
         const ts = (Math.floor(Date.now() / 3600000) - i) * 3600,
           drops = { 5: 4, 6: 5, 10: 2 }[i] || 0;

@@ -128,6 +128,47 @@ class RoverPointTests(unittest.TestCase):
         self.store.path = '/proc/none/x'
         self.stay()
 
+    def test_both_coordinates_must_be_fine(self):
+        parse = self.ns['parse_gga']
+        line = gga().split('*')[0][1:].split(',')
+        def fix(**fields):
+            return parse(signed(','.join(fields.get(f'f{i}', value) for i, value in enumerate(line))))
+        self.assertEqual(fix()['decimals'], 8)
+        self.assertEqual(fix(f4=line[4][:-7])['decimals'], 1)
+        self.assertEqual(fix(f2=line[2][:-3])['decimals'], 5)
+        for wrong in ({'f3': ''}, {'f3': 'X'}, {'f5': 'N'}, {'f10': 'F'}):
+            self.assertIsNone(fix(**wrong), wrong)
+        self.assertIsNone(fix(f13='')['age'])
+        self.assertIsNone(fix(f13='-1')['age'])
+
+    def test_unknown_age_stays_unknown_and_heights_have_their_spread(self):
+        self.store.configure(1, {'record': True})
+        for second in range(20):
+            self.stay(seconds=1, alt=200.0 + 0.01 * (second % 2), age='')
+        self.store.gone(1)
+        point = self.store.points()[0]
+        self.assertIsNone(point['age'])
+        self.assertAlmostEqual(point['spread_h'], 0.005, places=4)
+        self.assertLess(point['spread'], 0.01)
+
+    def test_a_file_of_an_earlier_version_is_extended(self):
+        import sqlite3
+        self.store.configure(1, {'record': True})
+        with sqlite3.connect(self.store.path) as db:
+            db.execute('ALTER TABLE point DROP COLUMN spread_h')
+        db.close()
+        self.store = self.create()
+        self.stay()
+        self.assertIsNotNone(self.store.points()[0]['spread_h'])
+
+    def test_all_points_can_be_read_in_parts_and_counted(self):
+        with self.store._database() as db:
+            db.executemany("INSERT INTO point(rover_id,rover,name,started,ended,lat,lon,alt,geoid,pole,readings,spread)"
+                           " VALUES (?,'r',?,?,1,1,1,1,1,1,3,0)", [(i % 2, str(i), 100 + i // 3) for i in range(1000)])
+        parts = [row['id'] for skip in range(0, 1000, 70) for row in self.store.points(limit=70, skip=skip)]
+        self.assertEqual((len(parts), len(set(parts))), (1000, 1000))
+        self.assertEqual((self.store.count(), self.store.count(rover_id=1), self.store.count(400)), (1000, 500, 100))
+
     def test_names_settings_and_a_restart(self):
         self.store.configure(1, {'record': True, 'pole': 2})
         for wrong in ({'hold': 0}, {'pole': 'x'}, {'spread': 9}, {'pole': float('nan')}):
@@ -148,7 +189,7 @@ class RoverPointTests(unittest.TestCase):
     def test_installed_and_wired(self):
         for path in ('ntrip/points.py', 'geo.py'):
             self.assertIn(f'repair_installed_app_file_from_installer "{path}"', SOURCE)
-        self.assertEqual(SOURCE.count('/rover_points.sqlite" '), SOURCE.count('/rover_history.sqlite" '))
+        self.assertEqual(SOURCE.count('chmod 660 "$INSTANCE_DIR/rover_points.sqlite" '), SOURCE.count('chmod 660 "$INSTANCE_DIR/rover_history.sqlite" '))
         self.assertIn('rover_points.take(rover_id, rover_username, base_station_id, text_line)', SOURCE)
 
 

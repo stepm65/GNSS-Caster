@@ -61,3 +61,9 @@ SHA-256 detects changes but does not authenticate the creator: an attacker can e
 The shared validator lives in `runtime/backup_format.py`. Run `python tools/embed_backup_format.py` after edits and commit the generated installer together with the module. Root scripts use a root-owned copy; the web uses a separately installed readable copy. Both copies are included in installer rollback. CI checks source/embedded consistency.
 
 Tests use temporary SQLite databases and plain/encrypted archives, actual parser/CLI calls, isolated shell gates, mocked web requests and browser fixtures. They check incompatible versions/schemas, tampering, legacy limitations, mandatory root validation, confirmation and changed-file rejection. They do not establish operational recovery on Raspberry Pi, physical Bluetooth behavior or resilience to a power failure. Deployment and hardware validation require a separate maintenance window.
+
+## Rover points
+
+Since 3.16 an archive also holds `rover_points.sqlite`: points, tracks and recording settings of the rovers (System settings, backup rules, `backup_rover_points`). A restore merges it: a point is known by the name of the rover and the second it began, missing points are added, points on the caster are never replaced or removed. Recording settings follow the archive. Archives without this file restore as before and leave the points alone.
+
+An unencrypted archive goes to Telegram without this file unless points are allowed in the bot (`telegram_points`); the copy on the caster and in other storage is complete.

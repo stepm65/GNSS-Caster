@@ -35,7 +35,7 @@ class BotTests(unittest.TestCase):
         notify._call = self.call
         notify._set_setting = self.save
         self.notify = notify
-        self.survey = NS(live=lambda: [ROVER], points=lambda since, rover, limit: ([POINT], {}), point=lambda i: (POINT if i == 9 else None, {}),
+        self.survey = NS(live=lambda: [ROVER], points=lambda since, rover, limit, skip=0: ([POINT], {}), count=lambda since: 1, point=lambda i: (POINT if i == 9 else None, {}),
                          configure=Mock(return_value={'pole': 2.086}), rename=Mock(), file=Mock())
         app = ModuleType('app')
         app.notify, app.geo = notify, NS(title=lambda system: 'MSK')
@@ -60,7 +60,7 @@ class BotTests(unittest.TestCase):
 
     def call(self, token, method, params, timeout=15):
         self.calls.append((method, params))
-        if method == 'getUpdates' and 'limit' not in params:
+        if method == 'getUpdates' and params['timeout']:
             batch, self.updates = self.updates, []
             return {'ok': True, 'result': batch}
         return self.answers.get(method, {'ok': True, 'result': {}})
@@ -124,11 +124,78 @@ class BotTests(unittest.TestCase):
     def test_power_asks_first_and_is_never_done_twice(self):
         self.tap('reboot')
         self.helper.assert_not_called()
-        self.tap('power:reboot')
+        self.assertIn('ask', self.ns['ALIASES']['power:reboot'])
+        self.tap('power:reboot')        # a button of an earlier version only asks
+        self.tap('power:reboot:123456789abc')
+        self.helper.assert_not_called()
+        button = self.permit('reboot')
+        self.tap(button, person=8)
+        self.tap(button.replace('reboot', 'restart'))
+        self.helper.assert_not_called()
+        self.tap(button)
         self.helper.assert_called_once_with(['reboot-host'])
-        # Telegram is told that the tap is done before the machine goes down.
-        done = [params for method, params in self.calls if method == 'getUpdates' and params.get('limit') == 1]
-        self.assertEqual(done[0]['offset'], self.number + 1)
+        self.assertEqual(sum(method == 'getUpdates' and params['timeout'] == 0 for method, params in self.calls), 1)
+        # Pressed twice, or delivered again: to this process and to the next.
+        self.tap(button)
+        self.bot = self.ns['Bot'](self.bot.app)
+        self.tap(button)
+        self.helper.assert_called_once()
+
+    def test_a_permit_expires(self):
+        button = self.permit('restart')
+        with patch.object(self.ns['time'], 'monotonic', return_value=time.monotonic() + 121):
+            self.tap(button)
+        self.helper.assert_not_called()
+
+    def permit(self, action, *args):
+        rows = json.loads(self.tap(f'ask:{action}', *args)[-1][1]['reply_markup'])['inline_keyboard']
+        return rows[0][0]['callback_data']
+
+    def test_a_refusal_of_the_guard_is_explained(self):
+        for said, told in (('ERROR: Disconnect all rovers before maintenance', 'a rover is receiving'),
+                           ('ERROR: Finish field work mode before maintenance', 'field work is on')):
+            self.helper.return_value = NS(returncode=1, stderr=said)
+            self.assertIn(told, str(self.tap(self.permit('restart'))))
+
+    def test_an_answer_needs_the_right_that_the_question_had(self):
+        self.answers['getChatMember'] = {'ok': True, 'result': {'status': 'administrator'}}
+        self.answers['sendMessage'] = {'ok': True, 'result': {'message_id': 77}}
+        def ask():
+            self.bot.admins.clear()
+            self.answers['getChatMember'] = {'ok': True, 'result': {'status': 'administrator'}}
+            self.tap('name:9', 'group')
+        def say(text, reply=None):
+            message = {'message_id': 9, 'text': text, 'date': int(time.time()), 'from': {'id': 7, 'username': 'ann'},
+                       'chat': {'id': 5, 'type': 'group'}}
+            return self.give({'message': {**message, **({'reply_to_message': {'message_id': reply}} if reply else {})}})
+        ask()
+        say('we go home')               # a talk is not an answer
+        self.survey.rename.assert_not_called()
+        self.answers['getChatMember'] = {'ok': True, 'result': {'status': 'member'}}
+        self.assertIn('Only administrators', str(say('15', 77)))    # at once, without the minute of the cache
+        self.settings['points'] = True
+        ask()
+        self.settings['points'] = False
+        self.assertIn('switched off', str(say('15', 77)))
+        self.survey.rename.assert_not_called()
+        self.settings['points'] = True
+        ask()
+        say('15, corner', 77)
+        self.survey.rename.assert_called_once_with(9, {'name': '15', 'code': ' corner'})
+
+    def test_a_large_pack_is_read_in_parts(self):
+        asked = []
+        def call(token, method, params, timeout=15):
+            if method == 'getUpdates':
+                asked.append(params['limit'])
+                return {'ok': False, 'description': self.notify.TOO_LARGE} if params['limit'] > 4 else {'ok': True, 'result': []}
+            return {'ok': True, 'result': {}}
+        self.notify._call = call
+        while self.bot.poll(self.settings) and asked[-1] > 4:
+            pass
+        self.assertEqual(asked, [20, 10, 5, 2])
+        self.bot.poll(self.settings)
+        self.assertEqual(asked[-1], 20)
 
     def test_in_a_group_only_its_administrators_change_things(self):
         self.answers['getChatMember'] = {'ok': True, 'result': {'status': 'member'}}
@@ -145,7 +212,7 @@ class BotTests(unittest.TestCase):
         self.assertEqual((self.saved, self.bot.waiting), ({}, {}))
         self.assertIn('Ready', self.tap('home', 'group')[-1][1]['text'])
         self.answers['getChatMember'] = {'ok': True, 'result': {'status': 'creator'}}
-        self.tap('power:restart', 'group', person=9)
+        self.tap(self.permit('restart', 'group', 9), 'group', person=9)
         self.helper.assert_called_once_with(['restart-service'])
 
     def test_points_stay_closed_until_allowed(self):
@@ -206,8 +273,22 @@ class HealthTests(unittest.TestCase):
         judge = self.health.judge_power
         self.assertEqual([judge(low, at) for at, low in enumerate((True, False, True, False))], [''] * 4)
         self.assertEqual([judge(True, 10), judge(True, 12), judge(True, 14)], ['weak', '', ''])
+        self.assertEqual(self.health.power['reason'], 'drops')
         self.assertEqual([judge(False, 3000), judge(False, 3700), judge(False, 9000)], ['', 'fine', ''])
         self.assertEqual(self.health.power['drops'], 3)
+
+    def test_a_voltage_that_stays_low_is_told_by_its_own_name(self):
+        judge = self.health.judge_power
+        self.assertEqual([judge(True, at) for at in range(0, 12, 2)], [''] * 4 + ['weak', ''])
+        self.assertEqual((self.health.power['reason'], self.health.power['drops']), ('low', 1))
+
+    def test_a_silent_sensor_is_not_a_recovery(self):
+        judge = self.health.judge_power
+        for at in range(0, 12, 2):
+            judge(True, at)
+        self.assertEqual({judge(None, at) for at in range(12, 9000, 100)}, {''})
+        self.assertTrue(self.health.power['weak'])
+        self.assertEqual([judge(False, 9100), judge(False, 12000), judge(False, 12700)], ['', '', 'fine'])
 
     def test_rare_dips_and_no_sensor(self):
         self.assertEqual({self.health.judge_power(at % 700 == 0, at) for at in range(0, 7000, 2)}, {''})

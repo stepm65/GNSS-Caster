@@ -51,7 +51,7 @@ test("the service restarts and the page tells when it is back", async ({
   await open(page);
   await page.getByRole("button", { name: "Restart", exact: true }).click();
   await expect(page.getByRole("dialog")).toContainText(
-    "Rovers connected now: 1",
+    "No rovers are connected now.",
   );
   await page.getByRole("button", { name: "Confirm" }).click();
   await expect(page.getByText(/^The service is restarting/)).toBeVisible();
@@ -60,7 +60,44 @@ test("the service restarts and the page tells when it is back", async ({
     page.getByRole("button", { name: "Shutdown", exact: true }),
   ).toBeDisabled();
   process = "b2";
-  await expect(page.getByText("The caster is working again.")).toBeVisible();
+  await expect(page.getByText(/^The caster is working again/)).toBeVisible();
+});
+
+test("a connected rover or field work closes the actions", async ({ page }) => {
+  let blocked = "rovers";
+  await answer(page, () => ({ blocked, rovers: 2 }));
+  await open(page);
+  await expect(page.getByText(/^Rovers connected now: 2/)).toBeVisible();
+  for (const name of ["Restart", "Reboot", "Shutdown"])
+    await expect(
+      page.getByRole("button", { name, exact: true }),
+    ).toBeDisabled();
+  blocked = "field";
+  await page.reload();
+  await expect(page.getByText(/^Field work is on/)).toBeVisible();
+});
+
+test("a restart that the guard refused is not waited for", async ({ page }) => {
+  await page.clock.install();
+  await page.route("**/api/system/power/restart", (route) =>
+    route.fulfill({ status: 202, json: { message: "ok" } }),
+  );
+  await open(page);
+  await page.getByRole("button", { name: "Restart", exact: true }).click();
+  await page.getByRole("button", { name: "Confirm" }).click();
+  await expect(page.getByText(/^The service is restarting/)).toBeVisible();
+  for (let i = 0; i < 20; i++) {
+    await page.clock.runFor(2000);
+    await page.waitForTimeout(50);
+  }
+  await expect(page.getByText(/^Nothing was restarted/)).toBeVisible();
+});
+
+test("a silent sensor keeps the history", async ({ page }) => {
+  await answer(page, () => ({ supported: false }));
+  await open(page);
+  await expect(page.getByText("No data from the sensor now")).toBeVisible();
+  await expect(page.locator("[data-drops]")).toHaveCount(24);
 });
 
 test("switching off needs the word", async ({ page }) => {

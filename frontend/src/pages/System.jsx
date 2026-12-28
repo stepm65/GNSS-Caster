@@ -127,7 +127,10 @@ const groups = [
       field("notify_security", "boolean", { label: "Password guessing" }),
       field("notify_power", "boolean", { label: "Weak power" }),
       field("notify_wifi", "boolean", { label: "Weak Wi-Fi" }),
-      field("notify_point", "boolean", { label: "Point recorded" }),
+      field("notify_point", "boolean", {
+        label: "Point recorded",
+        help: "Works only with points allowed in the bot. The coordinates go to the notification chat.",
+      }),
       field("notify_journal", "boolean", { label: "Other errors" }),
     ],
   },

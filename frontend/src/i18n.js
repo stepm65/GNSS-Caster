@@ -165,6 +165,10 @@ export function serverMessage(message) {
       'Second copy path "{0}" does not exist - is the drive mounted?',
     ],
     [
+      /^Too many points for one file: (\d+)\. Choose a shorter period or one rover\.$/,
+      "Too many points for one file: {0}. Choose a shorter period or one rover.",
+    ],
+    [
       /^Second copy path "(.*)" is not writable\.$/,
       'Second copy path "{0}" is not writable.',
     ],

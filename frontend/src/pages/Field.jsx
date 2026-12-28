@@ -427,7 +427,8 @@ export function Points({ rovers = [] }) {
         {data?.truncated && (
           <Alert severity="info" sx={{ mb: 2 }}>
             {t(
-              "Only the latest 2000 points are shown. Export the table to get all of them.",
+              "The latest {0} of {1} points are shown. A file contains all of them.",
+              [number(rows.length), number(data.total)],
             )}
           </Alert>
         )}
@@ -492,10 +493,13 @@ export function Points({ rovers = [] }) {
             { key: "h", label: "H (m)", render: (r) => metres(r.h) },
             {
               key: "spread",
-              label: "Spread (readings)",
+              label: "Spread in plan / height (readings)",
               render: (r) =>
-                t("{0} mm ({1})", [
+                t("{0} / {1} mm ({2})", [
                   number(Math.round(r.spread * 1000)),
+                  r.spread_h == null
+                    ? "—"
+                    : number(Math.round(r.spread_h * 1000)),
                   number(r.readings),
                 ]),
             },
@@ -519,7 +523,7 @@ export function Points({ rovers = [] }) {
         />
         <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
           {t(
-            "Points are not part of the caster's backups: export them after work. The height is above sea level by the model of the receiver, until it is tied to a known mark.",
+            "Points and tracks are kept in the caster's backups. The spread shows how well the readings agree, not how close they are to the true place. The height is above sea level by the model of the receiver, until it is tied to a known mark.",
           )}
         </Typography>
       </Panel>
