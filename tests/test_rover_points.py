@@ -97,6 +97,27 @@ class RoverPointTests(unittest.TestCase):
         self.stay(seconds=8)
         self.assertEqual(len(self.store.points()), 2)
 
+    @staticmethod
+    def surpad(second, north=0.0, quality=4):
+        """The line SurPad and its variants (UniFix, SurvX) send every five seconds."""
+        lat, lon = 53.36 + north / 111320, 83.79 + second * 1e-10
+        return signed(f'GPGGA,1200{second % 60:02d},{int(lat):02d}{lat % 1 * 60:.8f},N,{int(lon):03d}{lon % 1 * 60:.8f},E,'
+                      f'{quality},030,0.6,134.581,M,0.00,M,1,1') + '\r\n'
+
+    def test_surpad_sends_rarely_and_repeats_itself_when_the_receiver_is_lost(self):
+        self.store.configure(1, {'record': True, 'pole': 2.086})
+        for second in range(0, 20, 5):
+            self.store.take(1, 'rover1', 7, self.surpad(second).strip())
+            self.clock += 5
+        point, = self.store.points()
+        self.assertEqual((point['readings'], point['alt'], point['geoid']), (3, 134.581, 0))
+        self.assertEqual(self.store.live(1, True)['fix']['quality'], 4)
+        for _ in range(12):  # Walking away without Bluetooth: the same line again and again.
+            self.store.take(1, 'rover1', 7, self.surpad(20, north=50).strip())
+            self.clock += 5
+        self.assertEqual(len(self.store.points()), 1)
+        self.assertEqual(self.store.live(1, True)['problem'], 'no_position')
+
     def test_damaged_lines_and_a_broken_disk_are_harmless(self):
         parse = self.ns['parse_gga']
         good = gga()
@@ -211,6 +232,12 @@ class CoordinateTests(unittest.TestCase):
         degrees = lambda v: f"{int(v)}\u00b0{int(v % 1 * 60)}'{v % 1 * 60 % 1 * 60:.8f}\""
         text = '\n'.join(';'.join([r[0], degrees(r[1]), degrees(r[2]), *map(str, r[3:])]) for r in rows)
         self.assertAlmostEqual(self.geo['read_marks'](config, text)[1]['lat'], rows[1][1], 9)
+        # The localization file of SurPad: name, N, E, h, B, L, H and a comma at the end.
+        for angle in (repr, lambda v: degrees(v).replace("'", '\u2032').replace('"', '\u2033').replace(' ', ''),
+                      lambda v: degrees(v).replace('\u00b0', 'd').replace("'", 'm').replace('"', 's'),
+                      lambda v: degrees(v).replace('\u00b0', ':').replace("'", ':').replace('"', '')):
+            text = '\r\n'.join(','.join([r[0], *map(str, r[4:7]), angle(r[1]), angle(r[2]), str(r[3]), '']) for r in rows)
+            self.assertAlmostEqual(self.geo['read_marks'](config, text)[1]['lon'], rows[1][2], 9)
 
     def test_few_or_wrong_marks(self):
         config, rows = self.marks()

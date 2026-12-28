@@ -171,6 +171,18 @@ test("several marks are calculated, looked at, and only then saved", async ({
   });
   await page.goto("/rovers");
   await page.getByRole("tab", { name: "Points" }).click();
+  // An exported file: any extension, names in either encoding.
+  const choose = async (buffer) => {
+    const [chooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      page.getByText("Open a file").click(),
+    ]);
+    await chooser.setFiles({ name: "list.cot", mimeType: "", buffer });
+  };
+  await choose(Buffer.from([0xee, 0xec, 0xe7, 0x31, 0x2c, 0x35]));
+  await expect(page.getByLabel("List of marks")).toHaveValue("омз1,5");
+  await choose(Buffer.from("омз2,5"));
+  await expect(page.getByLabel("List of marks")).toHaveValue("омз2,5");
   await page.getByLabel("List of marks").fill("A;1;2;3;4;5;6");
   await page.getByRole("button", { name: "Calculate" }).click();
   await expect(page.getByText(/^Not saved yet. Marks: 3/)).toBeVisible();
