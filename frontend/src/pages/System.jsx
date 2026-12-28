@@ -103,6 +103,10 @@ const groups = [
       field("telegram_send_backup", "boolean", {
         label: "Send backup files to Telegram",
       }),
+      field("telegram_points", "boolean", {
+        label: "Points and coordinates in the bot",
+        help: "The coordinates of points and files with them pass through the servers of Telegram.",
+      }),
       ...[
         "station_up",
         "station_down",
@@ -120,6 +124,9 @@ const groups = [
         }),
       ),
       field("notify_security", "boolean", { label: "Password guessing" }),
+      field("notify_power", "boolean", { label: "Weak power" }),
+      field("notify_wifi", "boolean", { label: "Weak Wi-Fi" }),
+      field("notify_point", "boolean", { label: "Point recorded" }),
       field("notify_journal", "boolean", { label: "Other errors" }),
     ],
   },

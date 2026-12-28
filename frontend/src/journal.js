@@ -85,6 +85,58 @@ const EVENTS = [
     "Rover {0} disconnected from {1}",
     "Rover % disconnected from %",
   ],
+  [
+    /^The power supply is too weak: the voltage keeps dropping$/,
+    "Weak power: the voltage keeps dropping",
+    "The power supply is too weak%",
+    () => ({
+      hint: "Receivers may disconnect and the memory card may be damaged. Use the original power supply and a short thick cable.",
+    }),
+  ],
+  [
+    /^The power supply is stable again$/,
+    "The power is stable again",
+    "The power supply is stable again%",
+  ],
+  [
+    /^The Wi-Fi signal is weak: (-?\d+) dBm$/,
+    "Weak Wi-Fi: {0} dBm",
+    "The Wi-Fi signal is weak%",
+    () => ({
+      hint: "Corrections may come with breaks. Move the caster closer to the router or connect it with a cable.",
+    }),
+  ],
+  [
+    /^The Wi-Fi signal is good again: (-?\d+) dBm$/,
+    "Wi-Fi is good again: {0} dBm",
+    "The Wi-Fi signal is good again%",
+  ],
+  ...[
+    ["reboot", "{0}: reboot from the Telegram bot"],
+    ["restart of the service", "{0}: restart from the Telegram bot"],
+    ["backup started", "{0}: backup from the Telegram bot"],
+    ["all messages switched off", "{0} switched all Telegram messages off"],
+    ["messages switched on", "{0} switched Telegram messages on"],
+    ["quiet until (.+)", "{0}: quiet in Telegram until {1}"],
+    ["pole height (.+) m", "{0} set the pole height to {1} m in Telegram"],
+    ["point renamed to (.+)", "{0} renamed a point to {1} in Telegram"],
+    [
+      "recording of points of rover (.+) switched on",
+      "{0} switched the recording of points of rover {1} on in Telegram",
+    ],
+    [
+      "recording of points of rover (.+) switched off",
+      "{0} switched the recording of points of rover {1} off in Telegram",
+    ],
+    [
+      "message (.+) switched (?:on|off)",
+      "{0} changed the Telegram message {1}",
+    ],
+  ].map(([what, text]) => [
+    new RegExp(`^Telegram bot, (.+?): ${what}$`),
+    text,
+    `Telegram bot, %: ${what.replace(/\(.*?\)/g, "%")}`,
+  ]),
   [/^User (.+) logged in$/, "{0} signed in", "User % logged in"],
   [
     /^User (.+) completed 2FA login using a backup code$/,

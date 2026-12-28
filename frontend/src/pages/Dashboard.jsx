@@ -380,6 +380,29 @@ function ReadyBanner({ resource }) {
     </Alert>
   );
 }
+function HostBanner({ health }) {
+  const { power, wifi } = health || {};
+  if (!power?.weak && !wifi?.weak) return null;
+  return (
+    <Alert severity="warning" sx={{ mb: 2.5 }}>
+      {power?.weak && (
+        <Typography variant="body2">
+          {t(
+            "Weak power: the voltage keeps dropping. Receivers may disconnect and the memory card may be damaged. Use the original power supply and a short thick cable.",
+          )}
+        </Typography>
+      )}
+      {wifi?.weak && (
+        <Typography variant="body2">
+          {t(
+            "Weak Wi-Fi: {0} dBm. Corrections may come with breaks. Move the caster closer to the router or connect it with a cable.",
+            [wifi.signal],
+          )}
+        </Typography>
+      )}
+    </Alert>
+  );
+}
 function SetupBanner({ counts }) {
   const { canEdit } = useContext(Session);
   if (!canEdit || !counts) return null;
@@ -444,6 +467,7 @@ export function Dashboard() {
       <ResourceState resource={system} />
       <ResourceState resource={ntrip} />
       <SetupBanner counts={system.data?.database} />
+      <HostBanner health={res.health} />
       <ReadyBanner resource={ready} />
       <Box
         sx={(th) => ({
