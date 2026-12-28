@@ -559,6 +559,7 @@ export function Confirm({
             label={t("Type {0} to confirm", [word])}
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
+            slotProps={{ htmlInput: { autoCapitalize: "none" } }}
           />
         )}
       </DialogContent>

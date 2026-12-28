@@ -301,7 +301,7 @@ export function fixture(pathname) {
       system: {
         hostname: "caster.local",
         platform: "Linux",
-        version: "3.14.0",
+        version: "3.15.0",
       },
       resources: {
         cpu_percent: 12.8,
@@ -618,6 +618,25 @@ export function fixture(pathname) {
       presets: [{ name: "Field MSM7", enabled_count: 4, total_count: 4 }],
     },
     "/api/system/settings": settings,
+    "/api/system/power": {
+      supported: true,
+      low: false,
+      weak: false,
+      now: Math.floor(Date.now() / 1000),
+      process: "a1",
+      rovers: 1,
+      hours: Array.from({ length: 24 }, (_, i) => {
+        const ts = (Math.floor(Date.now() / 3600000) - i) * 3600,
+          drops = { 5: 4, 6: 5, 10: 2 }[i] || 0;
+        return {
+          ts,
+          seen: 3600,
+          drops,
+          low: drops * 2,
+          last: drops ? ts + 1800 : 0,
+        };
+      }),
+    },
     "/api/system/tls": {
       https_enabled: true,
       tls_mode: "selfsigned",

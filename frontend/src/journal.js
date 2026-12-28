@@ -13,6 +13,10 @@ const outside = {
   href: "/system_configuration?tab=backup",
   text: "Backup policy",
 };
+const powerTab = {
+  text: "Power",
+  href: "/system_configuration?tab=power",
+};
 const forwarding = {
   href: "/system_configuration?tab=journal",
   text: "Journal",
@@ -91,6 +95,7 @@ const EVENTS = [
     "The power supply is too weak%",
     () => ({
       hint: "Receivers may disconnect and the memory card may be damaged. Use the original power supply and a short thick cable.",
+      link: powerTab,
     }),
   ],
   [
@@ -312,6 +317,11 @@ const EVENTS = [
     /^The syslog server accepts the journal again$/,
     "The syslog server accepts the journal again",
     "The syslog server accepts the journal again",
+  ],
+  [
+    /^User (.+) scheduled service restart$/,
+    "{0} restarted the service",
+    "User % scheduled service restart%",
   ],
   [
     /^User (.+) scheduled host reboot .*$/,

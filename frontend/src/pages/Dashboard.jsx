@@ -384,7 +384,21 @@ function HostBanner({ health }) {
   const { power, wifi } = health || {};
   if (!power?.weak && !wifi?.weak) return null;
   return (
-    <Alert severity="warning" sx={{ mb: 2.5 }}>
+    <Alert
+      severity="warning"
+      sx={{ mb: 2.5 }}
+      action={
+        power?.weak && (
+          <Button
+            size="small"
+            color="inherit"
+            href="/system_configuration?tab=power"
+          >
+            {t("Details")}
+          </Button>
+        )
+      }
+    >
       {power?.weak && (
         <Typography variant="body2">
           {t(

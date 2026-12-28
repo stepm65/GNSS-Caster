@@ -183,12 +183,12 @@ test("Russian mobile pages fit and restore still needs the literal confirmation 
     page.getByRole("button", { name: "Подтвердить", exact: true }),
   ).toBeDisabled();
   await page
-    .getByLabel("Введите RESTORE для подтверждения")
+    .getByLabel("Введите «RESTORE» для подтверждения")
     .fill("ВОССТАНОВИТЬ");
   await expect(
     page.getByRole("button", { name: "Подтвердить", exact: true }),
   ).toBeDisabled();
-  await page.getByLabel("Введите RESTORE для подтверждения").fill("RESTORE");
+  await page.getByLabel("Введите «RESTORE» для подтверждения").fill("RESTORE");
   await expect(
     page.getByRole("button", { name: "Подтвердить", exact: true }),
   ).toBeEnabled();
