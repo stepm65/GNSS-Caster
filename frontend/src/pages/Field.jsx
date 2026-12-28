@@ -774,6 +774,16 @@ function Coordinates({ points, onSaved }) {
   );
 }
 
+// Field programs on Russian Windows and Android may save names in cp1251.
+async function readText(file) {
+  const bytes = await file.slice(0, 200000).arrayBuffer();
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder("windows-1251").decode(bytes);
+  }
+}
+
 const offset = (v) => (v == null ? "—" : metres(v));
 const worst = (rows) =>
   rows.reduce(
@@ -837,11 +847,10 @@ function Marks({ data, value, canEdit, onSave }) {
               <input
                 hidden
                 type="file"
-                accept=".txt,.csv"
                 onChange={async (e) => {
                   const file = e.target.files[0];
                   e.target.value = "";
-                  if (file) setText((await file.text()).slice(0, 200000));
+                  if (file) setText(await readText(file));
                 }}
               />
             </Button>
