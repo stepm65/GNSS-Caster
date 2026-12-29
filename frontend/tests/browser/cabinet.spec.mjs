@@ -7,6 +7,7 @@ const pages = [
   ["/base_stations", "Base stations"],
   ["/base_stations/1", "DIY-GNSS-MINI-88"],
   ["/rovers", "Rovers"],
+  ["/survey", "Survey"],
   ["/mountpoints", "Mountpoints"],
   ["/rtcm_settings", "RTCM messages"],
   ["/logs", "Event logs"],

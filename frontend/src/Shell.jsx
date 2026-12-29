@@ -22,6 +22,7 @@ export function Brand() {
       alignItems="center"
       component="a"
       href="/dashboard"
+      aria-label="GNSS Caster"
       sx={{ color: "text.primary", textDecoration: "none" }}
     >
       <Box

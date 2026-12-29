@@ -14,6 +14,7 @@ import { getLocale, t } from "../i18n";
 import { api } from "../api";
 import { useAction, useResource } from "../hooks";
 import { DataTable, FormDialog, Notice, Panel, number } from "../components";
+import { measure } from "../plan";
 import { far, metres } from "./Field";
 
 const clock = (ts) =>
@@ -94,7 +95,7 @@ export function useSurvey() {
   };
 }
 
-export function ObjectList({ survey, rovers, canEdit }) {
+export function ObjectList({ survey, rovers, canEdit, sx, onChoose }) {
   const { filter, setFilter, items, shown, setPicked, refresh, resource } =
     survey;
   const [begin, setBegin] = useState(false);
@@ -103,6 +104,7 @@ export function ObjectList({ survey, rovers, canEdit }) {
   let before = "";
   return (
     <Panel
+      sx={sx}
       title={t("Objects")}
       action={
         canEdit && (
@@ -191,7 +193,8 @@ export function ObjectList({ survey, rovers, canEdit }) {
           m: 0,
           p: 0,
           listStyle: "none",
-          maxHeight: 620,
+          maxHeight: { xs: "40dvh", md: "calc(100dvh - 420px)" },
+          minHeight: 120,
           overflowY: "auto",
         }}
       >
@@ -235,7 +238,10 @@ export function ObjectList({ survey, rovers, canEdit }) {
                 />
                 <Button
                   color="inherit"
-                  onClick={() => setPicked([item.id])}
+                  onClick={() => {
+                    setPicked([item.id]);
+                    onChoose?.();
+                  }}
                   sx={{
                     flex: 1,
                     minWidth: 0,
@@ -378,14 +384,12 @@ export function ObjectActions({ survey, onChange }) {
 }
 
 /** What to do with the points that are picked. */
-export function Picked({ ids, survey, onDone, onChange, children }) {
-  const [form, setForm] = useState("");
-  const targets = survey.items;
+export function Picked({ ids, onDone, onLine, onMove, children }) {
   return (
     <Alert
       severity="info"
       icon={false}
-      sx={{ mb: 2, "& .MuiAlert-message": { width: 1 } }}
+      sx={{ "& .MuiAlert-message": { width: 1 } }}
     >
       <Stack
         direction="row"
@@ -397,10 +401,10 @@ export function Picked({ ids, survey, onDone, onChange, children }) {
         <Typography variant="body2" sx={{ mr: 1 }}>
           {t("Selected points: {0}", [number(ids.length)])}
         </Typography>
-        <Button size="small" variant="outlined" onClick={() => setForm("line")}>
+        <Button size="small" variant="outlined" onClick={onLine}>
           {t("Join by a line")}
         </Button>
-        <Button size="small" variant="outlined" onClick={() => setForm("move")}>
+        <Button size="small" variant="outlined" onClick={onMove}>
           {t("Move to an object")}
         </Button>
         {children}
@@ -408,69 +412,42 @@ export function Picked({ ids, survey, onDone, onChange, children }) {
           {t("Clear the selection")}
         </Button>
       </Stack>
-      {form === "line" && (
-        <FormDialog
-          title={t("Line")}
-          schema={[
-            {
-              key: "code",
-              label: "Name of the line",
-              maxLength: 80,
-              help: "For example: fence, house. Points with one name are joined in the order of measuring. Leave it empty to take the points out of a line.",
-            },
-          ]}
-          initial={{ code: "" }}
-          onClose={() => setForm("")}
-          onSubmit={async ({ code }) => {
-            await api("/api/rovers/points/code", {
-              method: "POST",
-              body: { ids, code },
-            });
-            onDone();
-            onChange();
-          }}
-        />
-      )}
-      {form === "move" && (
-        <FormDialog
-          title={t("Move to an object")}
-          schema={[
-            {
-              key: "survey_id",
-              label: "Object",
-              options: [
-                { value: "", label: "A new object" },
-                ...targets.map((i) => ({
-                  value: String(i.id),
-                  label: title(i),
-                  literal: true,
-                })),
-              ],
-            },
-            {
-              key: "name",
-              label: "Name of a new object",
-              maxLength: 60,
-            },
-          ]}
-          initial={{ survey_id: "", name: "" }}
-          onClose={() => setForm("")}
-          onSubmit={async ({ survey_id, name }) => {
-            const { id } = await api("/api/rovers/points/move", {
-              method: "POST",
-              body: { ids, survey_id: Number(survey_id) || null, name },
-            });
-            survey.setPicked([id]);
-            onDone();
-            onChange();
-          }}
-        />
-      )}
     </Alert>
   );
 }
 
+/** Points go to another object or to a new one. */
+export function MoveForm({ items, onClose, onSubmit }) {
+  return (
+    <FormDialog
+      title={t("Move to an object")}
+      schema={[
+        {
+          key: "survey_id",
+          label: "Object",
+          options: [
+            { value: "", label: "A new object" },
+            ...items.map((i) => ({
+              value: String(i.id),
+              label: title(i),
+              literal: true,
+            })),
+          ],
+        },
+        { key: "name", label: "Name of a new object", maxLength: 60 },
+      ]}
+      initial={{ survey_id: "", name: "" }}
+      onClose={onClose}
+      onSubmit={onSubmit}
+    />
+  );
+}
+
 const DISTANCES = [0, 10, 20, 50, 100, 500, 100000];
+
+/** What tells a drawn line among the hidden ones. */
+export const lineKey = (line) =>
+  line.drawn ? `#${line.survey_id}:${line.drawn}` : line.code;
 
 /** Lines of one object: what is shown, joined and closed, their lengths. */
 export function Lines({
@@ -499,16 +476,38 @@ export function Lines({
   const codes = [...new Set(points.map((p) => p.code))].sort(
     (a, b) => !a - !b || a.localeCompare(b),
   );
-  const rows = codes.map((code) => {
-    const own = lines.filter((line) => line.code === code);
-    return {
+  const byId = new Map(points.map((p) => [p.id, p]));
+  const sum = (own) =>
+    own
+      .map((line) =>
+        measure(
+          line.ids.map((id) => byId.get(id)).filter(Boolean),
+          line.closed,
+        ),
+      )
+      .reduce(
+        (a, b) => ({ length: a.length + b.length, area: a.area + b.area }),
+        { length: 0, area: 0 },
+      );
+  const rows = [
+    ...lines
+      .filter((line) => line.drawn)
+      .map((line) => ({
+        id: lineKey(line),
+        key: lineKey(line),
+        code: line.code,
+        drawn: true,
+        points: line.ids.length,
+        ...sum([line]),
+      })),
+    ...codes.map((code) => ({
       id: code || "-",
+      key: code,
       code,
       points: points.filter((p) => p.code === code).length,
-      length: own.reduce((sum, line) => sum + line.length, 0),
-      area: own.reduce((sum, line) => sum + line.area, 0),
-    };
-  });
+      ...sum(lines.filter((line) => !line.drawn && line.code === code)),
+    })),
+  ];
   const box = (r, label, on, act, disabled) => (
     <Checkbox
       size="small"
@@ -540,11 +539,11 @@ export function Lines({
             key: "show",
             label: "Show",
             render: (r) =>
-              box(r, "Show {0}", !hidden.includes(r.code), (on) =>
+              box(r, "Show {0}", !hidden.includes(r.key), (on) =>
                 onHide(
                   on
-                    ? hidden.filter((code) => code !== r.code)
-                    : [...hidden, r.code],
+                    ? hidden.filter((key) => key !== r.key)
+                    : [...hidden, r.key],
                 ),
               ),
           },
@@ -552,7 +551,9 @@ export function Lines({
             key: "join",
             label: "Join",
             render: (r) =>
-              r.code === "" ? (
+              r.drawn ? (
+                t("Drawn on the map")
+              ) : r.code === "" ? (
                 <TextField
                   select
                   size="small"
@@ -592,6 +593,7 @@ export function Lines({
             key: "close",
             label: "Close the line",
             render: (r) =>
+              !r.drawn &&
               box(
                 r,
                 "Close {0}",

@@ -64,6 +64,6 @@ Tests use temporary SQLite databases and plain/encrypted archives, actual parser
 
 ## Rover points
 
-Since 3.16 an archive also holds `rover_points.sqlite`: points, tracks and recording settings of the rovers (System settings, backup rules, `backup_rover_points`). A restore merges it: a point is known by the name of the rover and the second it began, missing points are added, points on the caster are never replaced or removed. Objects travel with their points: an object is known by the second it began, and an archive made before 3.17 has its points sorted into objects again. Recording settings follow the archive. Archives without this file restore as before and leave the points alone.
+Since 3.16 an archive also holds `rover_points.sqlite`: points, tracks and recording settings of the rovers (System settings, backup rules, `backup_rover_points`). A restore merges it: a point is known by the name of the rover and the second it began, missing points are added, points on the caster are never replaced or removed. Objects travel with their points and drawn lines: an object is known by the second it began, and an archive made before 3.17 has its points sorted into objects again. Recording settings follow the archive. Archives without this file restore as before and leave the points alone.
 
 An unencrypted archive goes to Telegram without this file unless points are allowed in the bot (`telegram_points`); the copy on the caster and in other storage is complete.

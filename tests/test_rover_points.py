@@ -287,6 +287,46 @@ class RoverPointTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.store.change_survey(number, wrong)
 
+    def test_drawn_lines_keep_their_order_and_follow_the_points(self):
+        now = int(self.ns['time'].time()) - 1000
+        a = self.add(now, 0)
+        for i in range(1, 4):
+            self.assertEqual(self.add(now + i, i), a)
+        one, two, three, four = [row['id'] for row in self.store.points()][::-1]
+        far = lambda first, second: abs(first[0] - second[0]) * 111320
+        def lines():
+            return [(line['code'], line['ids'], line['closed'], line.get('drawn')) for line in
+                    self.ns['survey_lines'](self.store.points(), self.store.surveys(), far)]
+        self.assertEqual(self.store.draw_line(a, {'name': 'Fence', 'ids': [three, one, two]}), 1)
+        self.assertEqual(self.store.draw_line(a, {'name': 'House', 'ids': [one, four, three], 'closed': True}), 2)     # a corner in two lines
+        self.assertEqual(lines(), [('Fence', [three, one, two], False, 1), ('House', [one, four, three], True, 2)])
+        self.assertEqual(self.store.draw_line(a, {'id': 1, 'name': 'Wall', 'ids': [one, two], 'closed': True}), 1)
+        self.assertEqual(lines()[0], ('Wall', [one, two], False, 1))
+        # Other settings of the object do not lose them, nor does a new start.
+        self.store.change_survey(a, {'near': 5, 'closed': ['x'], 'name': 'N'})
+        self.store = self.create()
+        self.assertEqual([line[3] for line in lines() if line[3]], [1, 2])
+        self.store.change_survey(a, {'near': 0})
+        b = self.store.move([one, two], None, 'B')
+        self.assertEqual({(line['survey_id'], line['code']) for line in self.ns['survey_lines'](self.store.points(), self.store.surveys(), far)},
+                         {(b, 'Wall'), (a, 'House')})
+        self.store.join_surveys([b], a)
+        self.assertEqual({line[0]: line[1] for line in lines()}, {'House': [one, four, three], 'Wall': [one, two]})
+        number = next(line[3] for line in lines() if line[0] == 'Wall')
+        self.assertTrue(self.store.erase_line(a, number))
+        self.assertFalse(self.store.erase_line(a, number))
+        self.store.set_code([one, two], 'gate')
+        self.store.draw_line(a, {'name': 'Gate', 'ids': [two, one], 'instead': 'gate'})
+        self.assertEqual([line[0] for line in lines()], ['House', 'Gate'])
+        self.store.remove([one])
+        self.assertEqual(lines(), [('House', [four, three], False, 2)])
+        other = self.add(now + 20, 900)
+        alien = self.store.points()[0]['id']
+        for wrong in ({'name': '', 'ids': [two, three]}, {'name': 'x', 'ids': [two]}, {'name': 'x', 'ids': [two, alien]}, {'name': 'x', 'ids': 'ab'}):
+            with self.assertRaises(ValueError):
+                self.store.draw_line(a, wrong)
+        self.assertNotEqual(other, a)
+
     def test_the_area_of_a_closed_object(self):
         corner = lambda i, x, y: {'id': i, 'rover_id': 1, 'code': 'h', 'started': i, 'lat': 53, 'lon': 83, 'alt': 1, 'pole': 0, 'x': x, 'y': y, 'survey_id': 5}
         rows = [corner(1, 1000, 5000), corner(2, 1000, 5010), corner(3, 1020, 5010), corner(4, 1020, 5000)]

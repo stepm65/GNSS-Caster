@@ -384,6 +384,7 @@ for (const theme of ["dark", "light"])
       "/diagnostics",
       "/base_stations/1",
       "/rovers",
+      "/survey",
       "/logs",
       "/user_settings",
       "/system_configuration",

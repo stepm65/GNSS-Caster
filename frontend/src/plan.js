@@ -5,9 +5,8 @@
 // Without a frame everything is fitted.
 export const WIDTH = 900,
   HEIGHT = 520;
-/** A narrow screen gets a smaller drawing, so that names stay readable. */
-export const WIDE = { w: WIDTH, h: HEIGHT },
-  NARROW = { w: 400, h: 400 };
+/** `pad` is what panels cover: top, right, bottom, left. */
+export const WIDE = { w: WIDTH, h: HEIGHT };
 const EDGE = 48,
   METRES = 111320,
   CLOSEST = 2000, // pixels in a metre: a millimetre is two pixels
@@ -52,7 +51,8 @@ export function plan(
   seen = null,
   size = WIDE,
 ) {
-  const main = [...points, ...track];
+  const main = [...points, ...track],
+    [top, right, bottom, left] = size.pad || [0, 0, 0, 0];
   if (!main.length) return null;
   const origin = seen || main[0],
     narrow = shrink(origin.lat);
@@ -81,12 +81,14 @@ export function plan(
     );
     const area = box([...p, ...way, ...near]);
     k = Math.min(
-      (size.w - 2 * EDGE) / Math.max(area.e[1] - area.e[0], 2),
-      (size.h - 2 * EDGE) / Math.max(area.n[1] - area.n[0], 2),
+      Math.max(size.w - left - right - 2 * EDGE, 60) /
+        Math.max(area.e[1] - area.e[0], 2),
+      Math.max(size.h - top - bottom - 2 * EDGE, 60) /
+        Math.max(area.n[1] - area.n[0], 2),
     );
     middle = {
-      n: (area.n[0] + area.n[1]) / 2,
-      e: (area.e[0] + area.e[1]) / 2,
+      n: (area.n[0] + area.n[1]) / 2 + (top - bottom) / 2 / k,
+      e: (area.e[0] + area.e[1]) / 2 + (right - left) / 2 / k,
     };
   }
   const draw = (i) => ({
@@ -126,6 +128,90 @@ export function plan(
     }),
     scale: { metres, pixels: Math.round(metres * k) },
   };
+}
+
+/** Metres along the points and the area inside, on the plane. */
+export function measure(points, closed) {
+  const flat = points.every((p) => p.x != null),
+    k = METRES * shrink(points[0]?.lat || 0),
+    at = (p) => (flat ? [p.x, p.y] : [p.lat * METRES, p.lon * k]),
+    ring = (closed ? [...points, points[0]] : points).map(at),
+    [n0, e0] = ring[0] || [0, 0];
+  let length = 0,
+    area = 0;
+  ring.slice(1).forEach(([n, e], i) => {
+    const [n1, e1] = ring[i];
+    length += Math.hypot(n - n1, e - e1);
+    area += (n1 - n0) * (e - e0) - (n - n0) * (e1 - e0);
+  });
+  return { length, area: closed ? Math.abs(area) / 2 : 0 };
+}
+
+/** Where a place is on the drawing. */
+export const onto =
+  (frame, size) =>
+  ([lat, lon]) => [
+    size.w / 2 + (lon - frame.lon) * METRES * shrink(frame.lat) * frame.k,
+    size.h / 2 - (lat - frame.lat) * METRES * frame.k,
+  ];
+
+const WORLD = 2 * Math.PI * 6378137; // EPSG:3857
+
+/** Pictures of a web map under the frame. A link has {z}{x}{y} or {bbox}. */
+export function tiles(frame, size, link, deepest = 19, proxy = false) {
+  // Closer than this one picture would be a grey blur.
+  if ((!link && !proxy) || frame.k > 200 || frame.k < 0.00002) return [];
+  const boxed = link ? link.includes("{bbox}") : true,
+    around = 360 * METRES * shrink(frame.lat) * frame.k, // the equator in pixels
+    z = Math.max(
+      0,
+      Math.min(boxed ? 22 : deepest, Math.round(Math.log2(around / 256))),
+    ),
+    n = 2 ** z,
+    side = around / n;
+  const column = (lon) => ((lon + 180) / 360) * n,
+    row = (lat) =>
+      ((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * n,
+    lat = (at) =>
+      (Math.atan(Math.sinh(Math.PI * (1 - (2 * at) / n))) * 180) / Math.PI;
+  const x0 = column(frame.lon),
+    y0 = row(frame.lat),
+    result = [];
+  const down = (at) => size.h / 2 - (lat(at) - frame.lat) * METRES * frame.k;
+  for (
+    let x = Math.floor(x0 - size.w / 2 / side);
+    x <= x0 + size.w / 2 / side;
+    x++
+  )
+    for (
+      let y = Math.max(0, Math.floor(y0 - size.h / 2 / side));
+      y < Math.min(n, y0 + size.h / 2 / side + 1);
+      y++
+    ) {
+      const top = down(y),
+        step = WORLD / n,
+        west = x * step - WORLD / 2,
+        north = WORLD / 2 - y * step;
+      const values = {
+        z,
+        x: ((x % n) + n) % n,
+        y,
+        bbox: [west, north - step, west + step, north].join(","),
+      };
+      const src = proxy
+        ? proxy +
+          (boxed ? `bbox=${values.bbox}` : `z=${z}&x=${values.x}&y=${values.y}`)
+        : link.replace(/\{(z|x|y|bbox)\}/g, (_, name) => values[name]);
+      result.push({
+        key: `${z}/${x}/${y}`,
+        src,
+        left: size.w / 2 + (x - x0) * side,
+        top,
+        width: side,
+        height: down(y + 1) - top,
+      });
+    }
+  return result.length > 200 ? [] : result;
 }
 
 // The length of a side by plane coordinates, where there is room for it.

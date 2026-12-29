@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { HEIGHT, WIDTH, pan, plan, zoom } from "../src/plan.js";
+import { HEIGHT, WIDTH, measure, pan, plan, tiles, zoom } from "../src/plan.js";
 
 const at = (north, east, more = {}) => ({
   lat: 53 + north / 111320,
@@ -91,4 +91,78 @@ test("names do not cover one another", () => {
   );
   assert.ok(near.points.every((p) => !p.inside || p.y < HEIGHT + 20));
   assert.equal(near.width, WIDTH);
+});
+
+test("panels at the sides do not cover the points", () => {
+  const { points } = plan(
+    [point(1, 0, 0), point(2, 90, 90)],
+    [],
+    [],
+    [],
+    null,
+    {
+      w: 900,
+      h: 600,
+      pad: [80, 0, 60, 300],
+    },
+  );
+  for (const p of points) {
+    assert.ok(p.x > 340 && p.x < 860);
+    assert.ok(p.y > 120 && p.y < 500);
+  }
+});
+
+test("length and area are measured on the plane", () => {
+  const corners = [
+    [0, 0],
+    [0, 4],
+    [3, 4],
+  ].map(([x, y]) => ({ x: 600000 + x, y: 2300000 + y }));
+  assert.deepEqual(measure(corners, false), { length: 7, area: 0 });
+  assert.deepEqual(measure(corners, true), { length: 12, area: 6 });
+  const angles = measure([at(0, 0), at(30, 40)], false).length;
+  assert.ok(Math.abs(angles - 50) < 0.01);
+});
+
+test("tiles of a map lie under the place they show", () => {
+  const size = { w: 800, h: 600 },
+    frame = { lat: 53, lon: 83, k: 6 };
+  const list = tiles(frame, size, "https://m/{z}/{x}/{y}.png");
+  const middle = list.find(
+    (i) =>
+      i.left <= 400 &&
+      i.left + i.width > 400 &&
+      i.top <= 300 &&
+      i.top + i.height > 300,
+  );
+  const n = 2 ** 19,
+    y = Math.floor(
+      ((1 - Math.asinh(Math.tan((53 * Math.PI) / 180)) / Math.PI) / 2) * n,
+    );
+  assert.equal(
+    middle.src,
+    `https://m/19/${Math.floor((263 / 360) * n)}/${y}.png`,
+  );
+  // They cover the whole view without gaps.
+  assert.ok(Math.min(...list.map((i) => i.left)) <= 0);
+  assert.ok(Math.max(...list.map((i) => i.left + i.width)) >= 800);
+  assert.ok(Math.min(...list.map((i) => i.top)) <= 0);
+  assert.ok(Math.max(...list.map((i) => i.top + i.height)) >= 600);
+  assert.ok(list.every((i) => Math.abs(i.width - i.height) < 1));
+  const [west, south, east, north] = tiles(
+    frame,
+    size,
+    "https://m/?b={bbox}",
+  )[0]
+    .src.split("=")[1]
+    .split(",")
+    .map(Number);
+  const here = {
+    x: (83 / 180) * Math.PI * 6378137,
+    y: 6378137 * Math.log(Math.tan((143 / 360) * Math.PI)),
+  };
+  assert.ok(Math.abs(here.x - west) < 500 && Math.abs(here.y - north) < 500);
+  assert.ok(Math.abs(east - west - (north - south)) < 1e-6);
+  assert.deepEqual(tiles({ ...frame, k: 900 }, size, "https://m/{z}"), []);
+  assert.deepEqual(tiles(frame, size, ""), []);
 });
