@@ -304,7 +304,7 @@ test("Rosreestr layers are set up and proxied through the caster", async ({
   expect(saved.layers.map((l) => [l.key, l.id, l.name])).toEqual([
     ["parcels", "36048", "Земельные участки из ЕГРН"],
     ["buildings", "36049", "Здания"],
-    ["quarters", "36070", "Кадастровое деление"],
+    ["quarters", "36071", "Кадастровые кварталы"],
   ]);
   // Turn on two layers; tiles come from the caster, never straight from nspd.
   await page.getByRole("switch", { name: "Земельные участки из ЕГРН" }).click();

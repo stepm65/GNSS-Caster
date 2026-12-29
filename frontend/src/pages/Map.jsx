@@ -1504,7 +1504,7 @@ const NSPD_REFERER =
 const NSPD_DEFAULT = [
   { key: "parcels", name: "Земельные участки из ЕГРН", id: "36048" },
   { key: "buildings", name: "Здания", id: "36049" },
-  { key: "quarters", name: "Кадастровое деление", id: "36070" },
+  { key: "quarters", name: "Кадастровые кварталы", id: "36071" },
 ];
 
 /** Rosreestr (NSPD) overlay layers: a shared referer and editable layer numbers. */
