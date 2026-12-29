@@ -1482,7 +1482,8 @@ function PointCard({
 const NSPD = {
   url: "https://nspd.gov.ru/api/aeggis/v3/36048/wms?REQUEST=GetMap&SERVICE=WMS&VERSION=1.3.0&FORMAT=image/png&STYLES=&TRANSPARENT=true&LAYERS=36048&WIDTH=256&HEIGHT=256&CRS=EPSG:3857&BBOX={bbox}",
   credit: "Росреестр (НСПД)",
-  referer: "https://nspd.gov.ru/map",
+  referer:
+    "https://nspd.gov.ru/map?theme_id=1&is_copy_url=true&active_layers=&baseLayerId=",
 };
 
 /** The owner sets a map under the plan: tiles or WMS, direct or through the caster. */

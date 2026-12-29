@@ -299,14 +299,12 @@ test("a Rosreestr map is proxied through the caster and set by a preset", async 
   await page.getByRole("button", { name: "Map by a link" }).click();
   await page.getByRole("button", { name: /Fill in for Rosreestr/ }).click();
   await expect(page.getByRole("textbox", { name: "Referer" })).toHaveValue(
-    "https://nspd.gov.ru/map",
+    /^https:\/\/nspd\.gov\.ru\/map\?theme_id=1/,
   );
   await page.getByRole("button", { name: "Save changes" }).click();
   // The saved link is a WMS of nspd with a referer, so the map is proxied.
-  expect(saved.at(-1)).toMatchObject({
-    referer: "https://nspd.gov.ru/map",
-    credit: "Росреестр (НСПД)",
-  });
+  expect(saved.at(-1)).toMatchObject({ credit: "Росреестр (НСПД)" });
+  expect(saved.at(-1).referer).toContain("nspd.gov.ru/map?theme_id=1");
   expect(saved.at(-1).url).toContain("nspd.gov.ru");
   await expect.poll(() => proxied.length).toBeGreaterThan(3);
   // Tiles came from the caster, nothing went straight to the portal.
