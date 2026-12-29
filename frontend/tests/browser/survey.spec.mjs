@@ -244,6 +244,8 @@ test("a map goes under the plan only when it is asked for", async ({
     });
   });
   await open(page);
+  const bar = page.getByText(/^\d+ m$/);
+  await expect(bar).not.toHaveText("100 m");
   await page.getByRole("button", { name: "Layers" }).click();
   expect(asked).toEqual([]);
   await page.getByRole("combobox", { name: "Map" }).click();
@@ -251,7 +253,15 @@ test("a map goes under the plan only when it is asked for", async ({
   // The closing menu is still in the page for a moment.
   await expect(page.locator('[role="listbox"]')).toHaveCount(0);
   await expect.poll(() => asked.length).toBeGreaterThan(3);
-  expect(asked[0].url()).toMatch(/\/19\/\d+\/\d+\.png$/);
+  expect(asked[0].url()).toMatch(/\/1[5-9]\/\d+\/\d+\.png$/);
+  await expect(bar).toHaveText("100 m");
+  // Another object opens at the same scale, however close the last one was.
+  for (let i = 0; i < 12; i++)
+    await page.getByRole("button", { name: "Closer" }).click();
+  await expect(page.locator("img").first()).toBeAttached();
+  await expect(bar).toHaveCount(0);
+  await page.getByRole("button", { name: /^No name/ }).click();
+  await expect(bar).toHaveText("100 m");
   expect(asked[0].headers().referer).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/);
   await expect(
     page.getByRole("link", { name: "© OpenStreetMap" }),

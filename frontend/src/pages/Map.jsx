@@ -697,6 +697,9 @@ export default function SurveyMap() {
           small ? [64, 0, bar + 120, 0] : [84, 40, bar + 70, listed ? 300 : 0]
         }
         foot={bar}
+        aside={
+          !small && (sheet === "layers" || card || line || parcel) ? 302 : 0
+        }
         buttons={!small || (tool === "pick" && !card && !line && !parcel)}
         // What a card covers: its point is moved out from under it.
         cover={small ? { bottom: bar + 410 } : { right: 310 }}

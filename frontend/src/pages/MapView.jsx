@@ -46,6 +46,7 @@ export function MapView({
   cover = {}, // what the card of an opened point hides
   crosshair,
   buttons = true,
+  aside = 0, // the width of a panel at the right
   onPoint,
   onLine,
   onOther,
@@ -72,7 +73,11 @@ export function MapView({
     watch.observe(holder.current);
     return () => watch.disconnect();
   }, []);
-  const size = { ...area, pad };
+  const size = {
+    ...area,
+    pad,
+    bar: base?.link || overlays.length ? 100 : 0,
+  };
   const shape = draft
     ? [{ ...draft, code: "", survey_id: 0, draft: true }]
     : NONE;
@@ -535,7 +540,7 @@ export function MapView({
           variant="outlined"
           sx={{
             position: "absolute",
-            right: 12,
+            right: 12 + aside,
             bottom: foot + 34,
             borderRadius: 3,
             display: "grid",

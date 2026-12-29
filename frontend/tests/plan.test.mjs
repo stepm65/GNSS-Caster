@@ -164,9 +164,37 @@ test("tiles of a map lie under the place they show", () => {
   assert.ok(Math.abs(here.x - west) < 500 && Math.abs(here.y - north) < 500);
   assert.ok(Math.abs(east - west - (north - south)) < 1e-6);
   // The caster takes only such numbers, see api_map_tile.
-  for (const k of [0.01, 0.7, 7, 60])
+  for (const k of [0.01, 0.7, 7, 60, 2000])
     for (const i of tiles({ ...frame, k }, size, null, 19, "/t?"))
       assert.match(i.src, /^\/t\?bbox=-?\d+\.\d{3}(,-?\d+\.\d{3}){3}$/);
-  assert.deepEqual(tiles({ ...frame, k: 900 }, size, "https://m/{z}"), []);
+  // The map stays however close one looks.
+  for (const link of ["https://m/{z}/{x}/{y}.png", "https://m/?{bbox}"])
+    assert.ok(tiles({ ...frame, k: 2000 }, size, link).length > 0);
   assert.deepEqual(tiles(frame, size, ""), []);
+});
+
+test("over a map the scale bar is 100 metres, a large object is seen whole", () => {
+  const points = [point(1, 0, 0), point(2, 2, 3)];
+  for (const w of [374, 900, 1192, 1440, 2560]) {
+    const size = { w, h: 700, bar: 100 };
+    assert.equal(plan(points, [], [], [], null, size).scale.metres, 100);
+    const wide = plan([...points, point(3, 5000, 0)], [], [], [], null, size);
+    assert.ok(wide.points.every((p) => p.y >= 0 && p.y <= 700));
+  }
+  const { frame } = plan(points, [], [], [], null, {
+    w: 900,
+    h: 700,
+    bar: 100,
+  });
+  // What a person has chosen stays.
+  const own = plan(
+    points,
+    [],
+    [],
+    [],
+    { ...frame, k: 90 },
+    { w: 900, h: 700, bar: 100 },
+  );
+  assert.equal(own.frame.k, 90);
+  assert.ok(plan(points).scale.metres < 5);
 });
