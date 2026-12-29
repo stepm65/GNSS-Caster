@@ -87,6 +87,10 @@ export function serverMessage(message) {
       /^(\d+)\/(\d+) receivers provide fresh RTCM$/,
       "{0}/{1} receivers provide fresh RTCM",
     ],
+    [
+      /^(\d+) % of corrections arrive damaged$/,
+      "{0} % of corrections arrive damaged",
+    ],
     [/^only (\d+) satellites in use$/, "only {0} satellites in use"],
     [
       /^The monitoring service answered with code (\d+)$/,

@@ -61,6 +61,19 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(stream.get_stats(1)['last_frame_at'],100)
         self.assertEqual(stream.get_stats(1)['crc_failures'],1)
 
+    def test_a_damaged_frame_is_counted_once_and_the_share_is_known(self):
+        stream = manager()
+        body = b'\xd3\x00\xd3' + bytes([0xD3, 0xFF, 0x10, 0x05] * 52 + [1, 2, 3])
+        good = body + stream.compute_crc24q(body).to_bytes(3, 'big')
+        bad = good[:40] + bytes([good[40] ^ 1]) + good[41:]
+        stream.broadcast_stream(1, good * 40)
+        self.assertIsNone(stream.loss_percent(1))       # too little to judge by
+        stream.broadcast_stream(1, (good * 9 + bad) * 6)
+        stats = stream.get_stats(1)
+        self.assertEqual((stats['frames_parsed'], stats['crc_failures']), (94, 6))
+        self.assertEqual(stream.loss_percent(1), 6.0)
+        self.assertIsNone(stream.loss_percent(2))
+
     def test_detailed_diagnostics_without_configured_stations(self):
         modules={'app.bluetooth.core':NS(bluetooth_manager=NS(lock=threading.Lock(),connections={})),
                  'app.ntrip.core':NS(ntrip_server=NS(running=True)),

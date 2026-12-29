@@ -171,7 +171,13 @@ function StationCard({ station, live, error }) {
       <Cells
         items={[
           [t("Frames received"), number(station.frames_parsed)],
-          [t("CRC errors"), number(station.crc_failures)],
+          [
+            t("Damaged corrections"),
+            station.loss_percent == null
+              ? "—"
+              : `${number(station.loss_percent)} %`,
+            station.loss_percent >= 5 ? "error.main" : undefined,
+          ],
           [
             t("Corrections, 24 h"),
             station.availability_24h == null

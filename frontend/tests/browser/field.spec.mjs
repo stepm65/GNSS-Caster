@@ -69,13 +69,13 @@ test("points are shown on a plan, named, exported and deleted", async ({
   await expect(page.getByRole("img", { name: /Plan of points/ })).toBeVisible();
   await expect(page.getByRole("link", { name: "TXT for CAD" })).toHaveAttribute(
     "href",
-    /points\/export\?days=7&format=txt/,
+    /points\/export\?survey=2&format=txt/,
   );
   const row = page
     .getByRole("row")
     .filter({ has: page.getByRole("checkbox", { name: "Select 105" }) });
   await row.getByRole("button", { name: "Edit" }).click();
-  await page.getByLabel("Code or note").fill("tree");
+  await page.getByLabel(/^Line or note/).fill("tree");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("checkbox", { name: "Select 105" }).check();

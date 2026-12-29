@@ -43,19 +43,22 @@ LABELS = {'db.sqlite': 'Database', 'config.yaml': 'Config',
 # last in 'point' and may be missing in an older file.
 POINT_TABLES = {
     'point': ('id', 'rover_id', 'rover', 'base_id', 'name', 'code', 'started', 'ended', 'lat', 'lon', 'alt', 'geoid', 'pole',
-              'readings', 'spread', 'satellites', 'hdop', 'age', 'spread_h'),
+              'readings', 'spread', 'satellites', 'hdop', 'age', 'spread_h', 'survey_id'),
     'track': ('rover_id', 'ts', 'lat', 'lon', 'alt', 'quality'),
-    'recording': ('rover_id', 'record', 'track', 'hold', 'spread', 'pole'),
+    'recording': ('rover_id', 'record', 'track', 'hold', 'spread', 'pole', 'apart'),
+    'survey': ('id', 'started', 'name', 'lines', 'manual', 'rover_id', 'code'),
 }
-POINT_LATER = {'spread_h'}
-POINT_TEXT = {'rover', 'name', 'code'}
-POINT_EMPTY = {'base_id', 'satellites', 'hdop', 'age', 'spread_h'}
+POINT_LATER = {'spread_h', 'survey_id', 'apart'}
+POINT_LATER_TABLES = {'survey'}     # since 3.17
+POINT_TEXT = {'rover', 'name', 'code', 'lines'}
+POINT_EMPTY = {'base_id', 'satellites', 'hdop', 'age', 'spread_h', 'survey_id'}
 POINT_SCHEMA = (
     '''CREATE TABLE IF NOT EXISTS point (
         id INTEGER PRIMARY KEY, rover_id INTEGER NOT NULL, rover TEXT NOT NULL, base_id INTEGER,
         name TEXT NOT NULL, code TEXT NOT NULL DEFAULT '', started INTEGER NOT NULL, ended INTEGER NOT NULL,
         lat REAL NOT NULL, lon REAL NOT NULL, alt REAL NOT NULL, geoid REAL NOT NULL, pole REAL NOT NULL,
-        readings INTEGER NOT NULL, spread REAL NOT NULL, satellites INTEGER, hdop REAL, age REAL, spread_h REAL)''',
+        readings INTEGER NOT NULL, spread REAL NOT NULL, satellites INTEGER, hdop REAL, age REAL, spread_h REAL,
+        survey_id INTEGER)''',
     'CREATE INDEX IF NOT EXISTS point_started ON point(started)',
     '''CREATE TABLE IF NOT EXISTS track (
         rover_id INTEGER NOT NULL, ts INTEGER NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL,
@@ -63,8 +66,13 @@ POINT_SCHEMA = (
     'CREATE INDEX IF NOT EXISTS track_rover ON track(rover_id, ts)',
     '''CREATE TABLE IF NOT EXISTS recording (
         rover_id INTEGER PRIMARY KEY, record INTEGER NOT NULL, track INTEGER NOT NULL,
-        hold REAL NOT NULL, spread REAL NOT NULL, pole REAL NOT NULL)''',
+        hold REAL NOT NULL, spread REAL NOT NULL, pole REAL NOT NULL, apart REAL NOT NULL DEFAULT 50)''',
+    '''CREATE TABLE IF NOT EXISTS survey (
+        id INTEGER PRIMARY KEY, started INTEGER NOT NULL UNIQUE, name TEXT NOT NULL DEFAULT '',
+        lines TEXT NOT NULL DEFAULT '{}', manual INTEGER NOT NULL DEFAULT 0, rover_id INTEGER NOT NULL DEFAULT 0,
+        code TEXT NOT NULL DEFAULT '')''',
 )
+POINT_COLUMNS = (('point', 'spread_h', 'REAL'), ('point', 'survey_id', 'INTEGER'), ('recording', 'apart', 'REAL NOT NULL DEFAULT 50'))
 
 
 class BackupError(ValueError):
@@ -226,9 +234,11 @@ def open_points(path):
         objects = db.execute("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").fetchall()
         if any(kind not in ('table', 'index') or 'VIRTUAL TABLE' in str(sql).upper() for kind, _, sql in objects):
             raise BackupError('The file of rover points has unsupported objects')
-        if {name for kind, name, _ in objects if kind == 'table'} != POINT_TABLES.keys():
+        tables = {name for kind, name, _ in objects if kind == 'table'}
+        if tables | POINT_LATER_TABLES != POINT_TABLES.keys():
             raise BackupError('The file of rover points has unsupported tables')
-        for table, wanted in POINT_TABLES.items():
+        for table in tables:
+            wanted = POINT_TABLES[table]
             columns = {row[1] for row in db.execute(f'PRAGMA table_xinfo({table})')}
             if columns - set(wanted) or set(wanted) - columns - POINT_LATER:
                 raise BackupError('The file of rover points has unsupported columns')
@@ -243,18 +253,20 @@ def open_points(path):
 def point_rows(db, table):
     """Rows as dictionaries, each value of the kind that the caster writes."""
     columns = [row[1] for row in db.execute(f'PRAGMA table_xinfo({table})')]
+    if not columns:
+        return      # an earlier version did not have this table
     for row in db.execute(f'SELECT {",".join(columns)} FROM {table} ORDER BY rowid'):
         item = dict(zip(columns, row))
         for key, value in item.items():
             if value is None and key in POINT_EMPTY:
                 continue
             if key in POINT_TEXT:
-                good = isinstance(value, str) and len(value) <= 200
+                good = isinstance(value, str) and len(value) <= (20000 if key == 'lines' else 200)
             else:
                 good = type(value) in (int, float) and abs(value) < 1e12
             if not good:
                 raise BackupError('The file of rover points has wrong values')
-        yield {**dict.fromkeys(POINT_TABLES[table]), **item}
+        yield {**dict.fromkeys(POINT_TABLES[table]), **({'apart': 50.0} if table == 'recording' else {}), **item}
 
 
 def points_info(source, target):
@@ -262,7 +274,7 @@ def points_info(source, target):
     with closing(open_points(source)) as db:
         tracks = db.execute('SELECT COUNT(*) FROM track').fetchone()[0]
         keys = {(row['rover'], row['started']) for row in point_rows(db, 'point')}
-        for table in ('track', 'recording'):
+        for table in ('track', 'recording', 'survey'):
             for _ in point_rows(db, table):
                 pass
         total = db.execute('SELECT COUNT(*) FROM point').fetchone()[0]
@@ -291,8 +303,16 @@ def merge_points(source, target):
             db.execute('BEGIN IMMEDIATE')
             for statement in POINT_SCHEMA:
                 db.execute(statement)
-            if 'spread_h' not in {row[1] for row in db.execute('PRAGMA table_xinfo(point)')}:
-                db.execute('ALTER TABLE point ADD COLUMN spread_h REAL')
+            for table, column, kind in POINT_COLUMNS:
+                if column not in {row[1] for row in db.execute(f'PRAGMA table_xinfo({table})')}:
+                    db.execute(f'ALTER TABLE {table} ADD COLUMN {column} {kind}')
+            # An object is known by its beginning; its number here may be another.
+            objects = {}
+            for row in point_rows(old, 'survey'):
+                number, find = row['id'], lambda: db.execute('SELECT id FROM survey WHERE started=?', (row['started'],)).fetchone()
+                if not find():
+                    insert_row(db, 'survey', {**row, 'id': None})
+                objects[number] = find()[0]
             added = kept = 0
             for row in point_rows(old, 'point'):
                 if db.execute('SELECT 1 FROM point WHERE started=? AND rover=?', (row['started'], row['rover'])).fetchone():
@@ -300,6 +320,8 @@ def merge_points(source, target):
                     continue
                 if db.execute('SELECT 1 FROM point WHERE id=?', (row['id'],)).fetchone():
                     row['id'] = None
+                # Without an object the caster sorts it by place and time itself.
+                row['survey_id'] = objects.get(row['survey_id'])
                 insert_row(db, 'point', row)
                 added += 1
             for row in point_rows(old, 'track'):
