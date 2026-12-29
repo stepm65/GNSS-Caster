@@ -79,7 +79,7 @@ The Telegram bot has an independent setting: **System settings → Notifications
 
 ## Telegram bot
 
-Send `/start` to the bot from the administrator chat. One message shows the readiness, stations, rovers, warnings and changes in place; buttons open the rovers (recording of points, pole height), the server, the choice of messages and quiet hours. Urgent messages come during the quiet hours too. In a group any member may look, but only administrators of the group may change anything. With **Field crew in the notification chat** on, everyone in that chat may also begin objects (`/new House 12`), name points and lines and download files. Points, coordinates and files (TXT, DXF, CSV, KML) are hidden until **System settings → Notifications → Points and coordinates in the bot** is on: they pass through the servers of Telegram.
+Send `/start` to the bot from the administrator chat. One message shows the readiness, stations, rovers, warnings and changes in place; buttons open the rovers (recording of points, pole height), the server, the choice of messages and quiet hours. Urgent messages come during the quiet hours too. In a group any member may look, but only administrators of the group may change anything. With **Field crew in the notification chat** on, everyone in that chat may also begin objects (the big **New object** button at the bottom of the chat, then a name; or `/new House 12`), name points and lines and download files. Points, coordinates and files (TXT, DXF, CSV, KML) are hidden until **System settings → Notifications → Points and coordinates in the bot** is on: they pass through the servers of Telegram.
 
 The caster also watches its own power (Raspberry Pi) and Wi-Fi and warns in Telegram, on the overview page and in the journal.
 

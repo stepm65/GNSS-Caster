@@ -61,6 +61,7 @@ class BotTests(unittest.TestCase):
         exec(compile(module('bot'), 'bot.py', 'exec'), self.ns)
         self.helper = self.ns['_helper'] = Mock(return_value=NS(returncode=0, stderr=''))
         self.bot = self.ns['Bot'](NS(app_context=nullcontext, extensions={'survey': self.survey}))
+        self.offer_keys, self.bot.offer_keys = self.bot.offer_keys, Mock()
         self.number = 0
 
     def call(self, token, method, params, timeout=15):
@@ -165,7 +166,9 @@ class BotTests(unittest.TestCase):
     def test_objects_are_begun_named_and_divided_in_the_chat(self):
         shown = self.ask_and_say('new', ' House   12 ')
         self.survey.begin.assert_called_once_with('House 12', ROVER['rover_id'])
-        self.assertIn('Shed &lt;1&gt;', shown[-1][1]['text'])
+        self.assertIn('House 12 has begun', shown[-1][1]['text'])
+        self.assertIn('Recording of points of r <1> is off', shown[-1][1]['text'])
+        self.assertIn('New object', shown[-1][1]['reply_markup'])
         self.say('/new Yard 5: north')
         self.survey.begin.assert_called_with('Yard 5: north', ROVER['rover_id'])
         self.ask_and_say('new', '-')
@@ -181,7 +184,57 @@ class BotTests(unittest.TestCase):
         self.survey.begin.side_effect = ValueError
         self.assertIn('does not fit', str(self.ask_and_say('new', 'x' * 99)))
 
+    def test_a_big_button_asks_for_a_name_and_that_is_all(self):
+        self.settings.update(chat_id='-6', crew=True, language='ru', token='42:x')
+        self.answers['sendMessage'] = {'ok': True, 'result': {'message_id': 77}}
+        def write(text, person=9, **more):
+            return self.give({'message': {'message_id': 30, 'text': text, 'date': int(time.time()), 'chat': {'id': -6, 'type': 'supergroup'},
+                                          'from': {'id': person, 'first_name': 'Иван <b>'}, **more}})
+        (method, asked), = write('🆕 Новый объект', reply_to_message={'message_id': 12})
+        self.assertEqual(method, 'sendMessage')
+        self.assertIn('<a href="tg://user?id=9">Иван &lt;b&gt;</a>, Как назвать', asked['text'])
+        self.assertEqual(json.loads(asked['reply_markup']), {'force_reply': True, 'selective': True})
+        self.assertEqual(json.loads(asked['reply_parameters'])['message_id'], 30)
+        self.assertEqual(write('Дом 3', 10, reply_to_message={'message_id': 77}), [])       # somebody else
+        (_, done), = write('Дом 12', reply_to_message={'message_id': 77})
+        self.survey.begin.assert_called_once_with('Дом 12', ROVER['rover_id'])
+        self.assertIn('Объект «Дом 12» начат', done['text'])
+        self.assertEqual(json.loads(done['reply_markup'])['keyboard'][0], [{'text': '🆕 Новый объект'}])
+        question = {'message_id': 77, 'from': {'id': 42}, 'text': '✍️ Иван, Как назвать'}
+        self.assertIn('устарел', write('Дом 14', reply_to_message=question)[0][1]['text'])
+        self.assertEqual(write('Дом 14', reply_to_message={**question, 'from': {'id': 43}}), [])
+        self.survey.begin.assert_called_once()
+        self.assertIn('Объекты', write('🏠 Объекты')[0][1]['text'])
+        self.settings['points'] = False
+        self.assertEqual(write('🆕 Новый объект'), [])
+
+    def test_big_buttons_are_given_once_and_taken_back(self):
+        def offered():
+            self.calls.clear()
+            self.offer_keys({**self.settings, 'keys': self.saved.get('telegram_keys', '')})
+            return [(params['chat_id'], 'remove' if 'remove_keyboard' in params['reply_markup'] else 'give') for _, params in self.calls]
+        self.settings.update(token='42:x', chat_id='-6', crew=False, points=False)
+        self.assertEqual(offered(), [])
+        self.settings['points'] = True
+        self.assertEqual(offered(), [('5', 'give')])
+        self.settings['crew'] = True
+        self.answers['sendMessage'] = {'ok': False, 'error_code': None}
+        self.assertEqual(offered(), [('-6', 'give')])       # no network: tried again
+        self.answers['sendMessage'] = {'ok': True}
+        self.assertEqual(offered(), [('-6', 'give')])
+        self.assertEqual(offered(), [])
+        self.settings['language'] = 'ru'
+        self.assertEqual(offered(), [('-6', 'give'), ('5', 'give')])
+        self.settings['crew'] = False
+        self.answers['sendMessage'] = {'ok': False, 'error_code': 403}
+        self.assertEqual(offered(), [('-6', 'remove')])
+        self.assertEqual(offered(), [])
+
     def test_several_rovers_are_asked_whose_object_it_is(self):
+        self.survey.live = lambda: [ROVER, {**ROVER, 'rover_id': 8, 'online': False}]
+        self.ask_and_say('new', 'Only one is connected')
+        self.survey.begin.assert_called_once_with('Only one is connected', 3)
+        self.survey.begin.reset_mock()
         self.survey.live = lambda: [ROVER, {**ROVER, 'rover_id': 8, 'rover': 'second'}]
         self.assertIn('new:8', str(self.tap('new')[-1][1]['reply_markup']))
         self.ask_and_say('new:8', 'A')

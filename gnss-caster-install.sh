@@ -16111,6 +16111,7 @@ SETTING_KEYS = (
     'telegram_language',
     'telegram_points',
     'telegram_crew',
+    'telegram_keys',
     'telegram_muted_until',
 ) + tuple(key for key, _ in EVENT_TYPES)
 
@@ -16169,6 +16170,7 @@ def load_settings(app):
         'language': 'ru' if values.get('telegram_language', '').strip().lower() == 'ru' else 'en',
         'points': _is_true(values.get('telegram_points', 'false')),
         'crew': _is_true(values.get('telegram_crew', 'false')),
+        'keys': values.get('telegram_keys', ''),     # chats that have the big buttons
         'muted_until': int(values.get('telegram_muted_until') or 0) if (values.get('telegram_muted_until') or '0').isdigit() else 0,
         'events': {},
     }
@@ -16996,6 +16998,11 @@ COMMANDS = (
 
 
 POINT_COMMANDS = {'new', 'objects', 'points'}
+# The big buttons at the bottom of a chat. Pressing one sends its text.
+KEYS = ((('new', '🆕 New object', '🆕 Новый объект'),),
+        (('points', '📍 Points', '📍 Точки'), ('objects', '🏠 Objects', '🏠 Объекты')))
+KEY_PATHS = {text: path for row in KEYS for path, *texts in row for text in texts}
+QUESTION = '✍️ '           # every question begins so: a late answer is recognized by it
 
 
 def esc(value):
@@ -17010,6 +17017,8 @@ class Chat:
         self.with_points = bool(settings.get('points'))
         self.permit = lambda action: ''     # the bot gives one-time permits
         self.crew = False                   # the chat of a field crew, not of the administrator
+        self.group = False                  # several people read it
+        self.source = None                  # number of the message that is answered
 
     def t(self, english, russian):
         return russian if self.ru else english
@@ -17039,6 +17048,11 @@ class Chat:
     def solution(self, quality):
         return {0: self.t('no solution', 'нет решения'), 1: self.t('autonomous', 'автономное'),
                 2: 'DGPS', 4: 'FIXED', 5: 'FLOAT'}.get(quality, str(quality))
+
+
+def big_buttons(chat):
+    return json.dumps({'keyboard': [[{'text': chat.t(english, russian)} for _path, english, russian in row] for row in KEYS],
+                       'resize_keyboard': True, 'is_persistent': True})
 
 
 def keyboard(rows):
@@ -17557,6 +17571,36 @@ class Bot:
         # Not essential: tried once for each set of settings.
         self.menu_for = wanted
 
+    def offer_keys(self, settings):
+        """Big buttons for those who measure: sent once, not after every restart."""
+        chats = {settings['admin_id']} if settings['points'] else set()
+        if settings['points'] and settings.get('crew'):
+            chats.add(settings['chat_id'])
+        chats.discard('')
+        same = f"{settings['token'].split(':')[0]}:{settings['language']}:"
+        kept = settings.get('keys') or ''
+        bot, _, rest = kept.partition(':')
+        known = {item for item in rest.partition(':')[2].split(',') if item} if bot == settings['token'].split(':')[0] else set()
+        ready = known if kept.startswith(same) else set()
+        if ready == chats and kept.startswith(same) or not kept and not chats:
+            return
+        chat, done = Chat(self.app, settings), ready & chats
+        for item in sorted(chats - ready) + sorted(known - chats):
+            wanted = item in chats
+            answer = self.call(settings, 'sendMessage', {
+                'chat_id': item, 'disable_notification': 'true',
+                'text': self.keys_text(chat) if wanted else chat.t('The buttons are removed.', 'Кнопки убраны.'),
+                'reply_markup': big_buttons(chat) if wanted else json.dumps({'remove_keyboard': True})})
+            # A refusal is final: a channel, for example, cannot have them.
+            settled = answer.get('ok') or answer.get('error_code') in (400, 403)
+            if bool(settled) == wanted:
+                done.add(item)
+        notify._set_setting(self.app, 'telegram_keys', same + ','.join(sorted(done)))
+
+    def keys_text(self, chat):
+        return chat.t('The buttons are below. Before a new house press “🆕 New object” and write its name.',
+                      'Кнопки внизу. Перед новым домом нажмите «🆕 Новый объект» и напишите название.')
+
     # -- who may change things ----------------------------------------------
     def allow(self, chat_id, person, action):
         now = time.monotonic()
@@ -17622,6 +17666,7 @@ class Bot:
         if verb == 'new':
             _allowed_points(chat)
             rovers = chat.survey.live()
+            rovers = [item for item in rovers if item['online']] or rovers
             if not rest or not rest[0]:
                 if len(rovers) > 1:
                     return '', 'pick'
@@ -17634,8 +17679,8 @@ class Bot:
                 question = chat.t(f"Pole height of {item['rover']} in metres, now {item['settings']['pole']:.3f}. For example: 2.086",
                                   f"Высота вехи {item['rover']} в метрах, сейчас {item['settings']['pole']:.3f}. Например: 2.086")
             elif verb == 'new':
-                question = chat.t('Name of the new object, for example: House 12. Or “-” to leave it without a name. New points go to it.',
-                                  'Название нового объекта, например: Дом 12. Или «-», если без названия. Новые точки пойдут в него.')
+                question = chat.t('What is the new object called? For example: House 12',
+                                  'Как назвать новый объект? Например: Дом 12')
             elif verb == 'title':
                 _allowed_points(chat)
                 found = chat.survey.surveys(number=int(rest[0]))
@@ -17655,8 +17700,7 @@ class Bot:
                     f"Название линии для точки {row['name']} и следующих, например: забор. Точки одной линии соединяются. Или «-», чтобы закончить."
                 ) if verb == 'code' else chat.t(f"New name of point {row['name']}. A code may follow after a comma: 15, corner",
                                   f"Новое имя точки {row['name']}. Через запятую можно код: 15, угол")
-            asked = self.call(chat.settings, 'sendMessage', {
-                'chat_id': chat_id, 'text': question, 'reply_markup': json.dumps({'force_reply': True, 'selective': True})})
+            asked = self.ask(chat, chat_id, person_id, person, question)
             self.waiting[(chat_id, person_id)] = (verb, int(rest[0]), time.monotonic() + WAIT_SECONDS,
                                                   (asked.get('result') or {}).get('message_id'))
             return '', None
@@ -17679,15 +17723,34 @@ class Bot:
             return _run_power(chat, action), None
         raise LookupError(chat.t('Unknown command. Send /help', 'Неизвестная команда. Отправьте /help'))
 
+    def ask(self, chat, chat_id, person_id, person, question):
+        """The field for an answer opens by itself: in a group only for the one who pressed."""
+        text, reply = QUESTION + esc(question), {'force_reply': True}
+        params = {'chat_id': chat_id, 'parse_mode': 'HTML'}
+        if chat.group and person_id.isdigit() and person_id != ANONYMOUS_ADMIN:
+            text = f'{QUESTION}<a href="tg://user?id={person_id}">{esc(person)}</a>, {esc(question)}'
+            reply['selective'] = True
+            if chat.source:
+                params['reply_parameters'] = json.dumps({'message_id': chat.source, 'allow_sending_without_reply': True})
+        return self.call(chat.settings, 'sendMessage', {**params, 'text': text, 'reply_markup': json.dumps(reply)})
+
     def begin(self, chat, person, rover_id, name):
         name = '' if name in ('-', '–', '—') else name
         try:
-            number = chat.survey.begin(name, rover_id)
+            chat.survey.begin(name, rover_id)
         except ValueError:
             return chat.t('This name does not fit: up to 60 characters.', 'Такое название не подходит: до 60 знаков.'), None
         self.journal(person, f'object begun: {name or "-"}')
-        return chat.t('The object has begun. New points go to it, numbers start from 1.',
-                      'Объект начат. Новые точки пойдут в него, номера начнутся с 1.'), f'points:o{number}'
+        lines = [chat.t(f'✅ {name or "The object"} has begun. You can work: new points go here, numbers start from 1.',
+                        f'✅ {f"Объект «{name}»" if name else "Объект"} начат. Можно работать: новые точки пойдут в него, номера с 1.')]
+        working = [item for item in chat.survey.live() if item['online'] and rover_id in (0, item['rover_id'])]
+        if not working:
+            lines.append(chat.t('The rover is not connected yet.', 'Ровер пока не подключён.'))
+        for item in working:
+            if not item['settings']['record']:
+                lines.append(chat.t(f"⚠️ Recording of points of {item['rover']} is off. The administrator switches it on.",
+                                    f"⚠️ Запись точек {item['rover']} выключена. Её включает администратор."))
+        return '\n'.join(lines), None
 
     def answer(self, chat, chat_id, who, waiting, text):
         """The person wrote what the bot had asked for."""
@@ -17813,6 +17876,8 @@ class Bot:
         who = (str(sender.get('id', '')), ' '.join(str(sender.get('username') or sender.get('first_name') or 'channel').split())[:40])
         chat = Chat(self.app, settings)
         chat.permit, chat.crew = lambda action: self.allow(chat_id, who[0], action), crew
+        chat.group = place.get('type') in ('group', 'supergroup')
+        chat.source = None if callback else message.get('message_id')
         if callback:
             path = str(callback.get('data') or '')[:64]
             path = ALIASES.get(path, path)
@@ -17828,6 +17893,9 @@ class Bot:
         if not text or time.time() - int(message.get('date') or time.time()) > OLD_SECONDS:
             return
         waiting = self.waiting.get((chat_id, who[0]))
+        key = KEY_PATHS.get(text) if chat.with_points else None
+        if key:
+            text = '/' + key
         if waiting and waiting[3] and place.get('type') != 'private' and not text.startswith('/') \
                 and (message.get('reply_to_message') or {}).get('message_id') != waiting[3]:
             return      # a talk in the group, not an answer to the bot
@@ -17835,6 +17903,8 @@ class Bot:
         if text.startswith('/'):
             command, *words = text[1:].split()  or ['']
             command = command.split('@')[0].lower()
+            if command == 'start' and chat.with_points and (settings.get('crew') or chat_id == settings['admin_id']):
+                self.call(settings, 'sendMessage', {'chat_id': chat_id, 'text': self.keys_text(chat), 'reply_markup': big_buttons(chat)})
             path = ALIASES.get(command, command)
             if path == 'new' and words:
                 path = 'new::' + ' '.join(words)[:60]
@@ -17859,9 +17929,16 @@ class Bot:
                 except LookupError as error:
                     note = error.args[0]
         else:
-            return
+            # The answer came late or after a restart: silence would look like consent.
+            asked = message.get('reply_to_message') or {}
+            if str((asked.get('from') or {}).get('id')) != settings['token'].split(':')[0] \
+                    or not str(asked.get('text') or '').startswith(QUESTION.strip()):
+                return
+            note, following = chat.t('This question is out of date, nothing has changed. Press the button again.',
+                                     'Вопрос устарел, ничего не изменилось. Нажмите кнопку ещё раз.'), None
         if note:
-            self.call(settings, 'sendMessage', {'chat_id': chat_id, 'text': note})
+            self.call(settings, 'sendMessage', {'chat_id': chat_id, 'text': note,
+                                                **({'reply_markup': big_buttons(chat)} if chat.with_points else {})})
         if following:
             screen = self.open(self._again(chat), following)
             if screen is None and place.get('type') == 'private':
@@ -17872,11 +17949,12 @@ class Bot:
     def _again(self, chat):
         """The settings may have just been changed by a button."""
         fresh = Chat(self.app, notify.load_settings(self.app))
-        fresh.permit, fresh.crew = chat.permit, chat.crew
+        fresh.permit, fresh.crew, fresh.group = chat.permit, chat.crew, chat.group
         return fresh
 
     def poll(self, settings):
         self.offer_menu(settings)
+        self.offer_keys(settings)
         answer = self.call(settings, 'getUpdates', {
             'offset': self.offset, 'timeout': 25, 'limit': self.batch, 'allowed_updates': json.dumps(['message', 'callback_query', 'channel_post'])}, timeout=40)
         if not answer.get('ok'):
