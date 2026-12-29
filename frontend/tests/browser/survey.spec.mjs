@@ -319,10 +319,11 @@ test("Rosreestr layers are set up and proxied through the caster", async ({
   // Turn on two layers; tiles come from the caster, never straight from nspd.
   await page.getByRole("switch", { name: "Земельные участки из ЕГРН" }).click();
   await page.getByRole("switch", { name: "Здания" }).click();
-  await expect.poll(() => proxied.length).toBeGreaterThan(3);
-  const keys = new Set(proxied.map((u) => u.searchParams.get("nspd")));
-  expect(keys.has("parcels")).toBe(true);
-  expect(keys.has("buildings")).toBe(true);
+  await expect
+    .poll(() =>
+      [...new Set(proxied.map((u) => u.searchParams.get("nspd")))].sort(),
+    )
+    .toEqual(["buildings", "parcels"]);
   expect(proxied[0].pathname).toBe("/api/rovers/map/tile");
   expect(direct).toEqual([]);
 });
@@ -348,9 +349,52 @@ test("a refusal of the map server is told in words", async ({ page }) => {
   await page.getByRole("switch", { name: "Parcels" }).click();
   await expect(page.getByText("The map server refused: 403")).toBeVisible();
   // No torn pictures over the plan.
-  const tiles = page.locator('img[src*="map/tile"]');
-  await expect(tiles.first()).toBeHidden();
+  expect(await page.locator("img:visible").count()).toBe(0);
   await axe(page);
+});
+
+test("a slow and failing portal still gives the whole map", async ({
+  page,
+}) => {
+  const layers = [{ key: "parcels", name: "Parcels", id: "36048" }];
+  const tries = new Map();
+  let now = 0,
+    most = 0;
+  await page.route("**/api/rovers/map/tile?*", async (route) => {
+    const url = route.request().url(),
+      turn = (tries.get(url) || 0) + 1;
+    tries.set(url, turn);
+    const lost = turn === 1 && tries.size % 2;
+    most = Math.max(most, ++now);
+    await new Promise((done) => setTimeout(done, 300));
+    now--;
+    // Every other square is lost the first time.
+    if (lost) return route.fulfill({ status: 502, body: "x" });
+    return route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"/>',
+    });
+  });
+  await page.route("**/api/rovers/map/nspd", (route) =>
+    route.fulfill({ json: { referer: "https://nspd.gov.ru/map", layers } }),
+  );
+  await open(page);
+  await page.getByRole("button", { name: "Layers" }).click();
+  await page.getByRole("switch", { name: "Parcels" }).click();
+  const left = page.getByText(/^The map is loading, squares left: \d+$/);
+  await expect(left).toBeVisible();
+  await expect(left).toHaveCount(0, { timeout: 15000 });
+  const all = await page.locator("img").count();
+  expect(all).toBeGreaterThan(3);
+  expect(await page.locator("img:visible").count()).toBe(all);
+  expect(Math.max(...tries.values())).toBe(2);
+  expect(most).toBeLessThanOrEqual(4);
+  // Leaving in the middle of the work gives the doors back.
+  await page.getByRole("button", { name: "Closer" }).click();
+  await page.waitForTimeout(250);
+  await page.getByRole("button", { name: "Closer" }).click();
+  await expect(left).toBeVisible();
+  await expect(left).toHaveCount(0, { timeout: 15000 });
 });
 
 test("picked points go to a line, another object or a file", async ({

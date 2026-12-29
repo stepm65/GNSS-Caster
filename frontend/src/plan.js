@@ -160,14 +160,21 @@ export const onto =
 const WORLD = 2 * Math.PI * 6378137; // EPSG:3857
 
 /** Pictures of a web map under the frame. A link has {z}{x}{y} or {bbox}. */
-export function tiles(frame, size, link, deepest = 19, proxy = false) {
+export function tiles(
+  frame,
+  size,
+  link,
+  deepest = 19,
+  proxy = false,
+  cell = 256, // the side of a square on the screen, about
+) {
   if ((!link && !proxy) || frame.k < 0.00002) return [];
   const boxed = link ? link.includes("{bbox}") : true,
     around = 360 * METRES * shrink(frame.lat) * frame.k, // the equator in pixels
     z = Math.max(
       0,
       // WMS draws any square anew; ready tiles are stretched when seen closely.
-      Math.min(boxed ? 26 : deepest, Math.round(Math.log2(around / 256))),
+      Math.min(boxed ? 26 : deepest, Math.round(Math.log2(around / cell))),
     ),
     n = 2 ** z,
     side = around / n;
@@ -216,7 +223,13 @@ export function tiles(frame, size, link, deepest = 19, proxy = false) {
         height: down(y + 1) - top,
       });
     }
-  return result.length > 200 ? [] : result;
+  // The middle of the plan is what a person looks at: it comes first.
+  const far = (i) =>
+    Math.hypot(
+      i.left + i.width / 2 - size.w / 2,
+      i.top + i.height / 2 - size.h / 2,
+    );
+  return result.length > 200 ? [] : result.sort((a, b) => far(a) - far(b));
 }
 
 // The length of a side by plane coordinates, where there is room for it.

@@ -5,6 +5,7 @@ import Add from "@mui/icons-material/Add";
 import Remove from "@mui/icons-material/Remove";
 import FitScreen from "@mui/icons-material/FitScreen";
 import { getLocale, t } from "../i18n";
+import { Tile, useSquaresLeft } from "./Tile";
 import { onto, pan, plan, tiles, zoom } from "../plan";
 
 const metres = (value, digits) =>
@@ -19,6 +20,13 @@ const ruler = (value) =>
       : t("{0} km", [metres(value / 1000, 0)]);
 const flat = (list) => list.map((p) => ({ ...p, x_plane: p.x, y_plane: p.y }));
 const NONE = [];
+const square = (i) => ({
+  position: "absolute",
+  left: i.left,
+  top: i.top,
+  width: i.width + 0.6,
+  height: i.height + 0.6,
+});
 
 /** The drawing of the survey, over a web map if one is chosen. */
 export function MapView({
@@ -198,13 +206,6 @@ export function MapView({
   };
   const tone = (line) =>
     line.draft ? tones.draft : line.closed ? tones.closed : tones.open;
-  const shownTile = (event) => {
-    event.target.style.visibility = "visible";
-  };
-  const brokenTile = (event) => {
-    event.target.style.visibility = "hidden";
-    onBroken?.();
-  };
   const pictures =
     paper && drawing
       ? tiles(
@@ -226,6 +227,7 @@ export function MapView({
             null,
             19,
             `/api/rovers/map/tile?nspd=${o.key}&`,
+            512, // fewer questions to a slow portal
           ),
         }))
       : [];
@@ -245,26 +247,24 @@ export function MapView({
           aria-hidden
           sx={{ position: "absolute", inset: 0, bgcolor: "#fff" }}
         >
-          {pictures.map((i) => (
-            <img
-              key={i.key}
-              src={i.src}
-              onLoad={shownTile}
-              onError={brokenTile}
-              alt=""
-              draggable={false}
-              // The rules of OpenStreetMap ask to say which site shows the map.
-              referrerPolicy="strict-origin-when-cross-origin"
-              style={{
-                position: "absolute",
-                left: i.left,
-                top: i.top,
-                width: i.width + 0.6,
-                height: i.height + 0.6,
-                opacity: base.opacity / 100,
-              }}
-            />
-          ))}
+          {pictures.map((i) => {
+            const style = { ...square(i), opacity: base.opacity / 100 };
+            return base.proxy ? (
+              <Tile key={i.key} src={i.src} style={style} onBroken={onBroken} />
+            ) : (
+              <img
+                key={i.key}
+                src={i.src}
+                onLoad={(event) => (event.target.style.visibility = "visible")}
+                onError={(event) => (event.target.style.visibility = "hidden")}
+                alt=""
+                draggable={false}
+                // The rules of OpenStreetMap ask to say which site shows the map.
+                referrerPolicy="strict-origin-when-cross-origin"
+                style={style}
+              />
+            );
+          })}
         </Box>
       )}
       {stacked.map((o) => (
@@ -274,20 +274,11 @@ export function MapView({
           sx={{ position: "absolute", inset: 0, opacity: o.opacity / 100 }}
         >
           {o.pics.map((i) => (
-            <img
+            <Tile
               key={i.key}
               src={i.src}
-              onLoad={shownTile}
-              onError={brokenTile}
-              alt=""
-              draggable={false}
-              style={{
-                position: "absolute",
-                left: i.left,
-                top: i.top,
-                width: i.width + 0.6,
-                height: i.height + 0.6,
-              }}
+              style={square(i)}
+              onBroken={onBroken}
             />
           ))}
         </Box>
@@ -555,6 +546,7 @@ export function MapView({
           {button(t("Show everything"), FitScreen, () => setFrame(null))}
         </Paper>
       )}
+      <Loading left={(pad[3] || 0) + 16} bottom={foot + 62} />
       {paper && base.credit && (
         <Box
           sx={{
@@ -583,6 +575,28 @@ export function MapView({
         </Box>
       )}
     </Box>
+  );
+}
+
+/** A slow map server must not look like a map with holes. */
+function Loading({ left, bottom }) {
+  const count = useSquaresLeft();
+  if (!count) return null;
+  return (
+    <Paper
+      variant="outlined"
+      sx={{
+        position: "absolute",
+        left,
+        bottom,
+        px: 1.25,
+        py: 0.5,
+        fontSize: 13,
+        pointerEvents: "none",
+      }}
+    >
+      {t("The map is loading, squares left: {0}", [count])}
+    </Paper>
   );
 }
 
