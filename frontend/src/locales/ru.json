@@ -1797,6 +1797,7 @@
   "Add a layer": "Добавить слой",
   "For a map that answers only its own site, put its address here. Leave empty for ordinary maps.": "Для карты, которая отвечает только своему сайту, впишите её адрес. Для обычных карт оставьте пустым.",
   "{0} set up Rosreestr (NSPD) layers": "{0}: настроены слои Росреестра (НСПД)",
+  "The map is loading, squares left: {0}": "Карта загружается, осталось квадратов: {0}",
   "The map server is slow": "Сервер карты отвечает слишком медленно",
   "The map server sent something other than a picture": "Сервер карты прислал не картинку",
   "The certificate of the map server is not trusted": "Кастер не доверяет сертификату сервера карты: установите сертификаты Минцифры",
