@@ -244,6 +244,8 @@ test("a map goes under the plan only when it is asked for", async ({
     });
   });
   await open(page);
+  const bar = page.getByText(/^\d+ m$/);
+  await expect(bar).not.toHaveText("100 m");
   await page.getByRole("button", { name: "Layers" }).click();
   expect(asked).toEqual([]);
   await page.getByRole("combobox", { name: "Map" }).click();
@@ -251,7 +253,15 @@ test("a map goes under the plan only when it is asked for", async ({
   // The closing menu is still in the page for a moment.
   await expect(page.locator('[role="listbox"]')).toHaveCount(0);
   await expect.poll(() => asked.length).toBeGreaterThan(3);
-  expect(asked[0].url()).toMatch(/\/19\/\d+\/\d+\.png$/);
+  expect(asked[0].url()).toMatch(/\/1[5-9]\/\d+\/\d+\.png$/);
+  await expect(bar).toHaveText("100 m");
+  // Another object opens at the same scale, however close the last one was.
+  for (let i = 0; i < 12; i++)
+    await page.getByRole("button", { name: "Closer" }).click();
+  await expect(page.locator("img").first()).toBeAttached();
+  await expect(bar).toHaveCount(0);
+  await page.getByRole("button", { name: /^No name/ }).click();
+  await expect(bar).toHaveText("100 m");
   expect(asked[0].headers().referer).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/);
   await expect(
     page.getByRole("link", { name: "© OpenStreetMap" }),
@@ -315,6 +325,32 @@ test("Rosreestr layers are set up and proxied through the caster", async ({
   expect(keys.has("buildings")).toBe(true);
   expect(proxied[0].pathname).toBe("/api/rovers/map/tile");
   expect(direct).toEqual([]);
+});
+
+test("a refusal of the map server is told in words", async ({ page }) => {
+  const layers = [{ key: "parcels", name: "Parcels", id: "36048" }];
+  let failed = false;
+  await page.route("**/api/rovers/map/tile?*", (route) => {
+    failed = true;
+    return route.fulfill({ status: 502, body: "x" });
+  });
+  await page.route("**/api/rovers/map/nspd", (route) =>
+    route.fulfill({
+      json: {
+        referer: "https://nspd.gov.ru/map",
+        layers,
+        problem: failed ? "The map server refused: 403" : "",
+      },
+    }),
+  );
+  await open(page);
+  await page.getByRole("button", { name: "Layers" }).click();
+  await page.getByRole("switch", { name: "Parcels" }).click();
+  await expect(page.getByText("The map server refused: 403")).toBeVisible();
+  // No torn pictures over the plan.
+  const tiles = page.locator('img[src*="map/tile"]');
+  await expect(tiles.first()).toBeHidden();
+  await axe(page);
 });
 
 test("picked points go to a line, another object or a file", async ({

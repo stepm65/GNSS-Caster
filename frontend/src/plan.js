@@ -5,7 +5,8 @@
 // Without a frame everything is fitted.
 export const WIDTH = 900,
   HEIGHT = 520;
-/** `pad` is what panels cover: top, right, bottom, left. */
+/** `pad` is what panels cover: top, right, bottom, left. `bar` is the least
+ *  scale bar in metres of a fitted drawing: over a map a house alone says little. */
 export const WIDE = { w: WIDTH, h: HEIGHT };
 const EDGE = 48,
   METRES = 111320,
@@ -86,6 +87,7 @@ export function plan(
       Math.max(size.h - top - bottom - 2 * EDGE, 60) /
         Math.max(area.n[1] - area.n[0], 2),
     );
+    if (size.bar) k = Math.min(k, size.w / 5 / (size.bar * 1.02));
     middle = {
       n: (area.n[0] + area.n[1]) / 2 + (top - bottom) / 2 / k,
       e: (area.e[0] + area.e[1]) / 2 + (right - left) / 2 / k,
@@ -159,13 +161,13 @@ const WORLD = 2 * Math.PI * 6378137; // EPSG:3857
 
 /** Pictures of a web map under the frame. A link has {z}{x}{y} or {bbox}. */
 export function tiles(frame, size, link, deepest = 19, proxy = false) {
-  // Closer than this one picture would be a grey blur.
-  if ((!link && !proxy) || frame.k > 200 || frame.k < 0.00002) return [];
+  if ((!link && !proxy) || frame.k < 0.00002) return [];
   const boxed = link ? link.includes("{bbox}") : true,
     around = 360 * METRES * shrink(frame.lat) * frame.k, // the equator in pixels
     z = Math.max(
       0,
-      Math.min(boxed ? 22 : deepest, Math.round(Math.log2(around / 256))),
+      // WMS draws any square anew; ready tiles are stretched when seen closely.
+      Math.min(boxed ? 26 : deepest, Math.round(Math.log2(around / 256))),
     ),
     n = 2 ** z,
     side = around / n;
@@ -196,7 +198,10 @@ export function tiles(frame, size, link, deepest = 19, proxy = false) {
         z,
         x: ((x % n) + n) % n,
         y,
-        bbox: [west, north - step, west + step, north].join(","),
+        // Millimetres: the same square always has the same address.
+        bbox: [west, north - step, west + step, north]
+          .map((v) => v.toFixed(3))
+          .join(","),
       };
       const src = proxy
         ? proxy +
