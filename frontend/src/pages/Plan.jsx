@@ -223,9 +223,11 @@ export function Plan({ points, track, bases, lines, selected, onPick }) {
           </text>
         </Box>
         <ButtonGroup
-          orientation="vertical"
+          orientation={size === NARROW ? "horizontal" : "vertical"}
           sx={{
-            position: "absolute",
+            // A small plan has no free corner: the buttons go below it.
+            position: size === NARROW ? "static" : "absolute",
+            mt: size === NARROW ? 1 : 0,
             top: 10,
             right: 10,
             bgcolor: "background.paper",
