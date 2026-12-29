@@ -1,4 +1,5 @@
 """Points a rover stood on and their plane coordinates."""
+import json
 import logging
 import math
 import os
@@ -326,6 +327,80 @@ class RoverPointTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.store.draw_line(a, wrong)
         self.assertNotEqual(other, a)
+
+    def test_kinds_of_lines_and_points(self):
+        now = int(self.ns['time'].time()) - 1000
+        a = self.add(now, 0)
+        for i in range(1, 6):
+            self.add(now + i, i)
+        ids = [row['id'] for row in self.store.points()][::-1]
+        far = lambda first, second: abs(first[0] - second[0]) * 111320
+        def lines():
+            return {line['code']: (line['kind'], line['ids'], line['closed']) for line in
+                    self.ns['survey_lines'](self.store.points(), self.store.surveys(), far)}
+        # Buttons of the bot: a tap begins, a second tap on the same point changes nothing.
+        self.assertEqual([self.store.begin_line(ids[0], 'fence', 'Забор') for _ in range(2)], ['Забор', 'Забор'])
+        self.assertEqual(self.store.survey(a)['code'], 'Забор')
+        self.store.go_on(ids[1], 'Забор')
+        self.assertEqual(self.store.begin_line(ids[2], 'fence', 'Забор'), 'Забор 2')
+        self.store.go_on(ids[3], 'Забор 2')
+        self.assertEqual(self.store.lines_of_object(ids[0]), [('Забор 2', ids[3]), ('Забор', ids[1])])
+        self.assertEqual(lines(), {'Забор': ('fence', ids[:2], False), 'Забор 2': ('fence', ids[2:4], False)})
+        # Chosen by a person beats the name; the name helps where nothing was chosen.
+        self.store.change_survey(a, {'kinds': {'Забор 2': 'gas', 'Забор': None}})
+        self.assertEqual([lines()[name][0] for name in ('Забор', 'Забор 2')], ['fence', 'gas'])
+        self.store.change_survey(a, {'kinds': {'Забор 2': ''}, 'near': 3})
+        self.assertEqual(lines()['Забор 2'][0], '')
+        self.assertEqual([self.ns['line_kind'](name) for name in ('забор 7', 'Вода-2', 'заборчик', '', '12', 'ВОЛС')], ['fence', 'water', '', '', '', 'comm'])
+        # A building is closed at once, and all of it goes to another object with its points.
+        for number in ids[:3]:
+            self.store.set_code([number], '')
+        self.store.begin_line(ids[0], 'building', 'Здание')
+        for number in ids[1:3]:
+            self.store.go_on(number, 'Здание')
+        self.assertEqual(lines()['Здание'], ('building', ids[:3], True))
+        self.store.change_survey(a, {'kinds': {'Здание': 'curb'}})
+        b = self.store.move(ids[:3], None, 'B')
+        self.assertEqual((self.store.survey(b)['lines']['kinds'], lines()['Здание'][::2]), ({'Здание': 'curb'}, ('curb', True)))
+        # A drawn line.
+        line = self.store.draw_line(b, {'name': 'L', 'ids': ids[:2], 'kind': 'water'})
+        self.store.draw_line(b, {'id': line, 'name': 'M', 'ids': ids[:2]})      # an older page does not know of kinds
+        self.assertEqual(lines()['M'][0], 'water')
+        self.assertEqual(self.store.set_kind(ids[:2], 'tree'), 2)
+        self.assertEqual([self.store.point(number)['kind'] for number in ids[:3]], ['tree', 'tree', None])
+        self.store.set_kind(ids[:1], '')
+        self.assertIsNone(self.store.point(ids[0])['kind'])
+        for wrong in (lambda: self.store.set_kind(ids, 'fence'), lambda: self.store.begin_line(ids[0], 'tree', 'x'),
+                      lambda: self.store.change_survey(b, {'kinds': {'a': 'x'}}), lambda: self.store.change_survey(b, {'kinds': []}),
+                      lambda: self.store.draw_line(b, {'name': 'L', 'ids': ids[:2], 'kind': 'tree'}), lambda: self.store.begin_line(999, 'fence', 'x')):
+            with self.assertRaises(ValueError):
+                wrong()
+
+    def test_the_lists_of_kinds_are_whole(self):
+        view, layers = self.ns['kinds_view'](), set()
+        for item in (*self.ns['LINE_KINDS'].values(), *self.ns['POINT_KINDS'].values()):
+            self.assertRegex(item[2], r'^[A-Z]+$')      # a layer of AutoCAD R12
+            self.assertEqual(len(item[4]), 2)
+        self.assertFalse(self.ns['LINE_KINDS'].keys() & self.ns['POINT_KINDS'].keys())
+        # The tests of the cabinet draw with the same lists.
+        self.assertEqual(json.loads((Path(__file__).resolve().parents[1]/'frontend/tests/kinds.json').read_text(encoding='utf-8')), json.loads(json.dumps(view)))
+        self.assertEqual([len(view['lines']), len(view['points'])], [len(self.ns['LINE_KINDS']), len(self.ns['POINT_KINDS'])])
+
+    def test_dxf_has_layers_and_signs_of_kinds(self):
+        kinds = list(self.ns['POINT_KINDS'])
+        rows = [{'id': i, 'name': str(i), 'code': '', 'x': 100.0 + 9 * i, 'y': 200.0, 'h': 5.0, 'kind': kind} for i, kind in enumerate([*kinds, None])]
+        text = self.ns['points_dxf'](rows, [({'closed': False, 'kind': kind}, rows[:3]) for kind in ('water', 'cable', '')])
+        cells = text.split('\r\n')
+        self.assertEqual((cells.count('INSERT'), cells.count('BLOCK'), cells.count('ENDBLK')), (len(kinds),) * 3)
+        self.assertEqual(cells.count('В'), 2)       # a letter over each long side
+        try:
+            import ezdxf
+        except ImportError:
+            return
+        from io import StringIO
+        drawing = ezdxf.read(StringIO(text.replace('\r\n', '\n')))
+        self.assertFalse(drawing.audit().errors)
+        self.assertEqual([line.dxf.layer for line in drawing.modelspace().query('POLYLINE')], ['VODOPROVOD', 'ELEKTROKABEL', 'LINES'])
 
     def test_the_area_of_a_closed_object(self):
         corner = lambda i, x, y: {'id': i, 'rover_id': 1, 'code': 'h', 'started': i, 'lat': 53, 'lon': 83, 'alt': 1, 'pole': 0, 'x': x, 'y': y, 'survey_id': 5}

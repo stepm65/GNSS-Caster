@@ -43,23 +43,23 @@ LABELS = {'db.sqlite': 'Database', 'config.yaml': 'Config',
 # last in 'point' and may be missing in an older file.
 POINT_TABLES = {
     'point': ('id', 'rover_id', 'rover', 'base_id', 'name', 'code', 'started', 'ended', 'lat', 'lon', 'alt', 'geoid', 'pole',
-              'readings', 'spread', 'satellites', 'hdop', 'age', 'spread_h', 'survey_id'),
+              'readings', 'spread', 'satellites', 'hdop', 'age', 'spread_h', 'survey_id', 'kind'),
     'track': ('rover_id', 'ts', 'lat', 'lon', 'alt', 'quality'),
     'recording': ('rover_id', 'record', 'track', 'hold', 'spread', 'pole', 'apart'),
     'survey': ('id', 'started', 'name', 'lines', 'manual', 'rover_id', 'code'),
 }
 MAX_LINES = 2_000_000       # characters: the caster keeps the drawn lines of one object below a half of it
-POINT_LATER = {'spread_h', 'survey_id', 'apart'}
+POINT_LATER = {'spread_h', 'survey_id', 'apart', 'kind'}
 POINT_LATER_TABLES = {'survey'}     # since 3.17
-POINT_TEXT = {'rover', 'name', 'code', 'lines'}
-POINT_EMPTY = {'base_id', 'satellites', 'hdop', 'age', 'spread_h', 'survey_id'}
+POINT_TEXT = {'rover', 'name', 'code', 'lines', 'kind'}
+POINT_EMPTY = {'base_id', 'satellites', 'hdop', 'age', 'spread_h', 'survey_id', 'kind'}
 POINT_SCHEMA = (
     '''CREATE TABLE IF NOT EXISTS point (
         id INTEGER PRIMARY KEY, rover_id INTEGER NOT NULL, rover TEXT NOT NULL, base_id INTEGER,
         name TEXT NOT NULL, code TEXT NOT NULL DEFAULT '', started INTEGER NOT NULL, ended INTEGER NOT NULL,
         lat REAL NOT NULL, lon REAL NOT NULL, alt REAL NOT NULL, geoid REAL NOT NULL, pole REAL NOT NULL,
         readings INTEGER NOT NULL, spread REAL NOT NULL, satellites INTEGER, hdop REAL, age REAL, spread_h REAL,
-        survey_id INTEGER)''',
+        survey_id INTEGER, kind TEXT)''',
     'CREATE INDEX IF NOT EXISTS point_started ON point(started)',
     '''CREATE TABLE IF NOT EXISTS track (
         rover_id INTEGER NOT NULL, ts INTEGER NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL,
@@ -73,7 +73,8 @@ POINT_SCHEMA = (
         lines TEXT NOT NULL DEFAULT '{}', manual INTEGER NOT NULL DEFAULT 0, rover_id INTEGER NOT NULL DEFAULT 0,
         code TEXT NOT NULL DEFAULT '')''',
 )
-POINT_COLUMNS = (('point', 'spread_h', 'REAL'), ('point', 'survey_id', 'INTEGER'), ('recording', 'apart', 'REAL NOT NULL DEFAULT 50'))
+POINT_COLUMNS = (('point', 'spread_h', 'REAL'), ('point', 'survey_id', 'INTEGER'), ('point', 'kind', 'TEXT'),
+                 ('recording', 'apart', 'REAL NOT NULL DEFAULT 50'))
 
 
 class BackupError(ValueError):

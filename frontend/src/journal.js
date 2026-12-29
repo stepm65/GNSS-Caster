@@ -127,6 +127,7 @@ const EVENTS = [
     ["point renamed to (.+)", "{0} renamed a point to {1} in Telegram"],
     ["object begun: (.+)", "{0} began the object {1} in Telegram"],
     ["object renamed to (.+)", "{0} renamed an object to {1} in Telegram"],
+    ["point (.+) is: (.+)", "{0} chose what point {1} is in Telegram: {2}"],
     ["line of new points: (.+)", "{0} chose the line {1} in Telegram"],
     [
       "recording of points of rover (.+) switched on",
@@ -358,6 +359,7 @@ const ACTIONS = [
   ["mountpoints/*/update", "{0} changed the mountpoint {1}", "name"],
   ["mountpoints/*/delete", "{0} deleted the mountpoint {1}"],
   ["rovers/points/code", "{0} made an object of rover points"],
+  ["rovers/points/kind", "{0} chose what rover points are"],
   ["rovers/points/move", "{0} moved points to another object"],
   ["rovers/surveys", "{0} began a new object"],
   ["rovers/surveys/*/update", "{0} changed an object"],

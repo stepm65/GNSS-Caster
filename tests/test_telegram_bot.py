@@ -40,14 +40,19 @@ class BotTests(unittest.TestCase):
                         {'id': 3, 'name': '', 'code': 'c', 'started': 1_800_000_000, 'ended': 1_800_000_900, 'points': 1, 'rovers': [], 'distance': None}]
         self.survey = NS(live=lambda: [ROVER], points=lambda **asked: ([POINT], {}), count=lambda *since, **asked: 1,
                          surveys=lambda number=None, limit=9: [item for item in self.objects if number in (None, item['id'])][:limit],
-                         begin=Mock(return_value=4), begin_from=Mock(return_value=4), change=Mock(return_value=True), set_code=Mock(), point=lambda i: (POINT if i == 9 else None, {}),
+                         begin=Mock(return_value=4), begin_from=Mock(return_value=4), change=Mock(return_value=True), set_code=Mock(), set_kind=Mock(), go_on=Mock(),
+                         begin_line=Mock(return_value='Fence 2'), lines_of=lambda i: [('a&b', 9), ('Wall', 8)], point=lambda i: (POINT if i == 9 else None, {}),
                          configure=Mock(return_value={'pole': 2.086}), rename=Mock(), file=Mock())
         app = ModuleType('app')
         app.notify, app.geo = notify, NS(title=lambda system: 'MSK')
         app.__path__ = []
+        ntrip = ModuleType('app.ntrip')
+        ntrip.__path__ = []
+        points = ModuleType('app.ntrip.points')
+        exec(compile(SOURCE.split("cat > $APP/ntrip/points.py << 'EOF'\n", 1)[1].split('\nEOF\n', 1)[0], 'points.py', 'exec'), points.__dict__)
         self.journal = Mock()
         fakes = {
-            'app': app, 'app.notify': notify, 'app.geo': app.geo, 'app.version': NS(__version__='9.9.9'),
+            'app': app, 'app.ntrip': ntrip, 'app.ntrip.points': points, 'app.notify': notify, 'app.geo': app.geo, 'app.version': NS(__version__='9.9.9'),
             'app.bluetooth': NS(), 'app.bluetooth.core': NS(bluetooth_manager=NS(
                 get_readiness=lambda: {'ready': True, 'stations': [{'name': 'B', 'ready': True, 'satellites': 32, 'issues': []}], 'issues': []},
                 get_status=lambda: {'stations': []})),
@@ -259,6 +264,32 @@ class BotTests(unittest.TestCase):
         self.settings['points'] = False
         self.assertIn('switched off', str(self.tap('new', 'group', 9, 6)))
 
+    def test_kinds_are_chosen_by_buttons(self):
+        paths = lambda: [button['callback_data'] for row in json.loads(self.calls[-1][1]['reply_markup'])['inline_keyboard'] for button in row]
+        self.tap('line:9')
+        self.assertIn('Now: <b>a&amp;b</b>', self.calls[-1][1]['text'])
+        self.assertTrue({'draw:9:fence', 'draw:9:water', 'goon:9:8', 'code:9', 'stop:9', 'stop:9:out', 'point:9'} <= set(paths()))
+        self.assertNotIn('goon:9:9', paths())
+        self.assertLessEqual(max(len(path) for path in paths()), 64)
+        self.tap('draw:9:fence')
+        self.survey.begin_line.assert_called_once_with(9, 'fence', 'Fence')
+        self.assertIn('line of new points: Fence 2', str(self.journal.call_args_list))
+        self.tap('goon:9:9')
+        self.survey.go_on.assert_called_once_with(9, 'a&b')
+        self.tap('stop:9')
+        self.survey.set_code.assert_not_called()
+        self.survey.change.assert_called_with(4, {'code': ''})
+        self.tap('stop:9:out')
+        self.survey.set_code.assert_called_once_with([9], '')
+        self.tap('kind:9')
+        self.assertTrue({'mark:9:well_water', 'mark:9:tree', 'mark:9:'} <= set(paths()))
+        self.tap('mark:9:tree')
+        self.survey.set_kind.assert_called_once_with([9], 'tree')
+        self.assertIn('point 15 is: Tree', str(self.journal.call_args_list))
+        self.survey.set_kind.side_effect = ValueError
+        self.tap('mark:9:bad')
+        self.assertIn('not possible', str(self.calls[-1]))
+
     def test_a_message_about_a_point_has_buttons_when_they_are_answered(self):
         message = self.ns['point_message']({**POINT, 'object': 'House', 'visit': None})
         self.assertTrue(message.endswith('#point:9'))
@@ -274,7 +305,7 @@ class BotTests(unittest.TestCase):
             keys = json.loads(sent['reply_markup'])['inline_keyboard']
             self.assertEqual(len(keys), rows)
             if rows > 1:
-                self.assertEqual(keys[1][0]['callback_data'], 'from:9')
+                self.assertEqual([row[0]['callback_data'] for row in keys[1:]], ['line:9', 'from:9'])
 
     def test_a_permit_expires(self):
         button = self.permit('restart')

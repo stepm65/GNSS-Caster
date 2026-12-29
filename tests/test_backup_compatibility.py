@@ -83,7 +83,7 @@ class CompatibilityTests(unittest.TestCase):
             for statement in backup.POINT_SCHEMA:
                 db.execute(statement)
             for number, name, started, lat in rows:
-                db.execute("INSERT INTO point VALUES (?,3,'r',1,?,'',?,?,?,83.0,200,0,2,9,0.004,30,0.6,NULL,NULL,NULL)",
+                db.execute("INSERT INTO point VALUES (?,3,'r',1,?,'',?,?,?,83.0,200,0,2,9,0.004,30,0.6,NULL,NULL,NULL,NULL)",
                            (number, name, started, started + 20, lat))
             db.executemany('INSERT INTO track VALUES (3,?,53,83,200,4)', [(ts,) for ts in tracks])
             db.executemany('INSERT INTO recording VALUES (?,1,1,5,0.03,2,50)', [(rover,) for rover in recording])
@@ -127,14 +127,15 @@ class CompatibilityTests(unittest.TestCase):
     def test_objects_travel_with_their_points(self):
         source, here = self.payload/backup.POINTS, self.root/backup.POINTS
         add = "INSERT INTO survey(id, started, name) VALUES "
-        self.points(source, [(1, 'a', 100, 53.1), (2, 'b', 300, 53.1)], change=add + "(1, 100, 'Field'), (2, 300, 'Yard'); UPDATE point SET survey_id=id;")
+        self.points(source, [(1, 'a', 100, 53.1), (2, 'b', 300, 53.1)],
+                    change=add + "(1, 100, 'Field'), (2, 300, 'Yard'); UPDATE point SET survey_id=id; UPDATE point SET kind='tree' WHERE id=1;")
         self.points(here, [(1, 'c', 900, 53.1)], change=add + "(1, 300, 'Mine'); UPDATE point SET survey_id=1;")
         backup.merge_points(source, here)
         with closing(sqlite3.connect(here)) as db:
-            self.assertEqual(db.execute('SELECT p.name, s.name FROM point p JOIN survey s ON s.id=p.survey_id ORDER BY p.name').fetchall(),
-                             [('a', 'Field'), ('b', 'Mine'), ('c', 'Mine')])
+            self.assertEqual(db.execute('SELECT p.name, s.name, p.kind FROM point p JOIN survey s ON s.id=p.survey_id ORDER BY p.name').fetchall(),
+                             [('a', 'Field', 'tree'), ('b', 'Mine', None), ('c', 'Mine', None)])
         source.unlink()
-        self.points(source, [(1, 'd', 500, 53.1)], change='DROP TABLE survey; ALTER TABLE point DROP COLUMN survey_id; ALTER TABLE recording DROP COLUMN apart;')
+        self.points(source, [(1, 'd', 500, 53.1)], change='DROP TABLE survey; ALTER TABLE point DROP COLUMN survey_id; ALTER TABLE point DROP COLUMN kind; ALTER TABLE recording DROP COLUMN apart;')
         self.assertEqual(backup.points_info(source, here)['new'], 1)
         self.assertEqual(backup.merge_points(source, here), {'added': 1, 'kept': 0})
         with closing(sqlite3.connect(here)) as db:      # the caster sorts it itself at the start

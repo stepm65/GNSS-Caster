@@ -171,6 +171,7 @@ test("a line is opened by a tap, changed and deleted", async ({ page }) => {
   await page.getByRole("button", { name: "Done" }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0][1]).toEqual({
+    kind: "building",
     id: 1,
     ids: [1, 2, 4, 5],
     closed: false,
@@ -182,6 +183,7 @@ test("a line is opened by a tap, changed and deleted", async ({ page }) => {
   await page.getByRole("button", { name: "Undo" }).click();
   await expect.poll(() => sent.length).toBe(3);
   expect(sent[2][1]).toEqual({
+    kind: "building",
     id: 1,
     ids: [1, 2, 4],
     closed: true,
@@ -395,6 +397,64 @@ test("a slow and failing portal still gives the whole map", async ({
   await page.getByRole("button", { name: "Closer" }).click();
   await expect(left).toBeVisible();
   await expect(left).toHaveCount(0, { timeout: 15000 });
+});
+
+test("lines and points know what they are", async ({ page }) => {
+  const sent = await catchPosts(
+    page,
+    "surveys/2/lines",
+    "points/kind",
+    "surveys/2/update",
+  );
+  const choose = async (name, option) => {
+    await page.getByRole("combobox", { name }).click();
+    await page.getByRole("option", { name: option, exact: true }).click();
+    await expect(page.locator('[role="listbox"]')).toHaveCount(0);
+  };
+  await open(page);
+  // A new line: its kind gives it a name, a typed name stays.
+  await page.getByRole("button", { name: "Line", exact: true }).click();
+  await dot(page, "103").click();
+  await dot(page, "104").click();
+  const name = page.getByRole("textbox", { name: "Name of the line" });
+  await choose("What it is", "Fence");
+  await expect(name).toHaveValue("Fence");
+  await name.fill("North side");
+  await choose("What it is", "Water pipe");
+  await expect(name).toHaveValue("North side");
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0][1]).toMatchObject({ kind: "water", name: "North side" });
+  // A point: its card, and the way back.
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await dot(page, "103").click();
+  await choose("What it is", "Water well");
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1][1]).toEqual({ ids: [3], kind: "well_water" });
+  await axe(page);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => sent.length).toBe(3);
+  expect(sent[2][1]).toEqual({ ids: [3], kind: "" });
+  // Several points at once.
+  await page.getByRole("button", { name: "Select more" }).click();
+  await dot(page, "104").click();
+  await choose("What it is", "Tree");
+  await expect.poll(() => sent.length).toBe(4);
+  expect(sent[3][1]).toEqual({ ids: [3, 4], kind: "tree" });
+});
+
+test("a line of points gets a kind without being drawn anew", async ({
+  page,
+}) => {
+  const sent = await catchPosts(page, "surveys/2/update");
+  await open(page);
+  await page
+    .locator('[data-line="corner"] [data-hit]')
+    .dispatchEvent("click", { bubbles: true });
+  await page.getByRole("combobox", { name: "What it is" }).click();
+  await page.getByRole("option", { name: "Kerb" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0][1]).toEqual({ kinds: { corner: "curb" } });
 });
 
 test("picked points go to a line, another object or a file", async ({

@@ -16,6 +16,7 @@ import { useAction, useResource } from "../hooks";
 import { DataTable, FormDialog, Notice, Panel, number } from "../components";
 import { measure } from "../plan";
 import { far, metres } from "./Field";
+import { kindName } from "./Kinds";
 
 const clock = (ts) =>
   new Date(ts * 1000).toLocaleTimeString(getLocale(), {
@@ -455,6 +456,7 @@ export function Lines({
   points,
   lines,
   hidden,
+  kinds,
   onHide,
   canEdit,
   onChange,
@@ -496,6 +498,7 @@ export function Lines({
         id: lineKey(line),
         key: lineKey(line),
         code: line.code,
+        kind: line.kind,
         drawn: true,
         points: line.ids.length,
         ...sum([line]),
@@ -504,6 +507,7 @@ export function Lines({
       id: code || "-",
       key: code,
       code,
+      kind: lines.find((line) => !line.drawn && line.code === code)?.kind,
       points: points.filter((p) => p.code === code).length,
       ...sum(lines.filter((line) => !line.drawn && line.code === code)),
     })),
@@ -533,6 +537,11 @@ export function Lines({
             key: "code",
             label: "Line",
             render: (r) => r.code || t("Without a line"),
+          },
+          {
+            key: "kind",
+            label: "What it is",
+            render: (r) => kindName(kinds, r.kind) || "—",
           },
           { key: "points", label: "Points", render: (r) => number(r.points) },
           {

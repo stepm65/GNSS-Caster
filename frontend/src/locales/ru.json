@@ -1802,5 +1802,11 @@
   "The map server sent something other than a picture": "Сервер карты прислал не картинку",
   "The certificate of the map server is not trusted": "Кастер не доверяет сертификату сервера карты: установите сертификаты Минцифры",
   "The map server cannot be reached": "Кастер не может соединиться с сервером карты: проверьте VPN и маршрут",
-  "The map server refused: {0}": "Сервер карты отказал: {0}"
+  "The map server refused: {0}": "Сервер карты отказал: {0}",
+  "What it is": "Что это",
+  "Not chosen": "Не выбрано",
+  "Just a point": "Просто точка",
+  "{0} chose what rover points are": "{0}: выбрано, что находится на точках ровера",
+  "{0} chose what point {1} is in Telegram: {2}": "{0}: в Telegram точка {1} — {2}",
+  "Invalid kind": "Неизвестный вид"
 }
