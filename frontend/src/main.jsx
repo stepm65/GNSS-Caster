@@ -42,6 +42,7 @@ import {
   Alert,
 } from "@mui/material";
 import DashboardOutlined from "@mui/icons-material/DashboardOutlined";
+import MapOutlined from "@mui/icons-material/MapOutlined";
 import CellTower from "@mui/icons-material/CellTower";
 import Route from "@mui/icons-material/Route";
 import HubOutlined from "@mui/icons-material/HubOutlined";
@@ -59,6 +60,7 @@ import SatelliteAlt from "@mui/icons-material/SatelliteAlt";
 import { csrfToken } from "./api";
 import { Session } from "./session";
 import { Diagnostics, Rovers, Mountpoints, Rtcm } from "./pages/Core";
+const Survey = lazy(() => import("./pages/Map"));
 const Stations = lazy(() => import("./pages/Stations"));
 const System = lazy(() => import("./pages/System"));
 const Journal = lazy(() => import("./pages/Journal"));
@@ -73,6 +75,7 @@ const navigation = [
     "OPERATIONS",
     [
       ["Overview", "/dashboard", DashboardOutlined],
+      ["Survey", "/survey", MapOutlined],
       ["Base stations", "/base_stations", CellTower],
       ["Rovers", "/rovers", Route],
       ["Mountpoints", "/mountpoints", HubOutlined],
@@ -106,6 +109,7 @@ function Content() {
     );
   if (path === "/dashboard" || path === "/") return <Dashboard />;
   if (path.startsWith("/base_stations")) return <Stations />;
+  if (path === "/survey") return <Survey />;
   if (path === "/setup") return <Setup />;
   if (path === "/diagnostics") return <Diagnostics />;
   if (path === "/rovers") return <Rovers />;
@@ -192,15 +196,17 @@ function App() {
                 component="main"
                 id="main"
                 tabIndex={-1}
-                sx={{
-                  p: {
-                    xs: 2,
-                    sm: 3,
-                    lg: 4,
-                  },
-                  maxWidth: 1560,
-                  mx: "auto",
-                }}
+                sx={
+                  path === "/survey" && !boot.errorPage
+                    ? {
+                        // The map takes what the warnings leave.
+                        display: "flex",
+                        flexDirection: "column",
+                        minHeight: "calc(100dvh - 64px)",
+                        "& > .MuiAlert-root": { m: 1, flex: "none" },
+                      }
+                    : { p: { xs: 2, sm: 3, lg: 4 }, maxWidth: 1560, mx: "auto" }
+                }
               >
                 {boot.preview && (
                   <Alert

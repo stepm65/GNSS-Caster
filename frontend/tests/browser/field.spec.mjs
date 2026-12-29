@@ -64,22 +64,15 @@ test("points are shown on a plan, named, exported and deleted", async ({
       sent.push(route.request().postDataJSON());
       return route.fulfill({ json: { message: "Deleted points: 1" } });
     });
-  await page.goto("/rovers");
-  await page.getByRole("tab", { name: "Points" }).click();
-  await expect(page.getByRole("img", { name: /Plan of points/ })).toBeVisible();
-  await expect(page.getByRole("link", { name: "TXT for CAD" })).toHaveAttribute(
-    "href",
-    /points\/export\?survey=2&format=txt/,
-  );
-  const row = page
-    .getByRole("row")
-    .filter({ has: page.getByRole("checkbox", { name: "Select 105" }) });
-  await row.getByRole("button", { name: "Edit" }).click();
+  await page.goto("/survey");
+  await page.getByRole("button", { name: "Point 105" }).click();
+  const card = page.getByRole("region", { name: "Point 105" });
+  await card.getByRole("button", { name: "Edit" }).click();
   await page.getByLabel(/^Line or note/).fill("tree");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.getByRole("checkbox", { name: "Select 105" }).check();
-  await page.getByRole("button", { name: "Delete selected (1)" }).click();
+  await axe(page);
+  await card.getByRole("button", { name: "Delete the point" }).click();
   await page.getByRole("button", { name: "Confirm" }).click();
   await expect(page.getByText("Deleted points: 1")).toBeVisible();
   expect(sent).toEqual([
@@ -98,8 +91,8 @@ test("the plane is tied to the true coordinates of the base", async ({
       sent.push(route.request().postDataJSON());
     return route.fulfill({ json: fixture("/api/rovers/coordinates") });
   });
-  await page.goto("/rovers");
-  await page.getByRole("tab", { name: "Points" }).click();
+  await page.goto("/survey");
+  await page.getByRole("button", { name: "МСК-22, зона 2" }).click();
   await expect(page.getByText(/^Tied. Shift/)).toBeVisible();
   await page.getByLabel(/^True X/).fill("601516,635");
   await page.getByLabel(/^True Y/).fill("2387490.7");
@@ -129,8 +122,8 @@ test("a zone is found by its region and must fit the base", async ({
       sent = route.request().postDataJSON();
     return route.fulfill({ json: fixture("/api/rovers/coordinates") });
   });
-  await page.goto("/rovers");
-  await page.getByRole("tab", { name: "Points" }).click();
+  await page.goto("/survey");
+  await page.getByRole("button", { name: "МСК-22, зона 2" }).click();
   const field = page.getByRole("combobox", { name: "System" });
   await field.fill("новосиб");
   await page.getByRole("option", { name: /МСК-54, зона 1/ }).click();
@@ -169,8 +162,8 @@ test("several marks are calculated, looked at, and only then saved", async ({
     }
     return route.fulfill({ json: body });
   });
-  await page.goto("/rovers");
-  await page.getByRole("tab", { name: "Points" }).click();
+  await page.goto("/survey");
+  await page.getByRole("button", { name: "МСК-22, зона 2" }).click();
   // An exported file: any extension, names in either encoding.
   const choose = async (buffer) => {
     const [chooser] = await Promise.all([

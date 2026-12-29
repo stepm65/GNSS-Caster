@@ -104,6 +104,8 @@ class CompatibilityTests(unittest.TestCase):
                     shapes.append([row[1:] for row in db.execute(f'PRAGMA table_info({table})')])
             self.assertEqual(shapes[0], shapes[1])
             self.assertEqual(tuple(row[0] for row in shapes[0]), names)
+        # Whatever the caster saves about lines the restore takes.
+        self.assertLess(caster.MAX_TEXT, backup.MAX_LINES)
 
     def test_points_travel_in_the_archive_and_only_missing_ones_are_added(self):
         here = self.root/backup.POINTS
@@ -137,6 +139,14 @@ class CompatibilityTests(unittest.TestCase):
         self.assertEqual(backup.merge_points(source, here), {'added': 1, 'kept': 0})
         with closing(sqlite3.connect(here)) as db:      # the caster sorts it itself at the start
             self.assertEqual(db.execute("SELECT survey_id FROM point WHERE name='d'").fetchall(), [(None,)])
+
+    def test_an_object_with_very_many_lines_is_restored(self):
+        source, here = self.payload/backup.POINTS, self.root/backup.POINTS
+        lines = '{"drawn": [' + ' ' * 1_000_000 + ']}'
+        self.points(source, [(1, 'a', 100, 53.1)], change=f"INSERT INTO survey(id, started, lines) VALUES (1, 100, '{lines}')")
+        backup.merge_points(source, here)
+        with closing(sqlite3.connect(here)) as db:
+            self.assertEqual(db.execute('SELECT lines FROM survey').fetchone()[0], lines)
 
     def test_points_return_to_an_empty_caster(self):
         source = self.payload/backup.POINTS

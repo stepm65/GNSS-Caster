@@ -48,6 +48,7 @@ POINT_TABLES = {
     'recording': ('rover_id', 'record', 'track', 'hold', 'spread', 'pole', 'apart'),
     'survey': ('id', 'started', 'name', 'lines', 'manual', 'rover_id', 'code'),
 }
+MAX_LINES = 2_000_000       # characters: the caster keeps the drawn lines of one object below a half of it
 POINT_LATER = {'spread_h', 'survey_id', 'apart'}
 POINT_LATER_TABLES = {'survey'}     # since 3.17
 POINT_TEXT = {'rover', 'name', 'code', 'lines'}
@@ -261,7 +262,7 @@ def point_rows(db, table):
             if value is None and key in POINT_EMPTY:
                 continue
             if key in POINT_TEXT:
-                good = isinstance(value, str) and len(value) <= (20000 if key == 'lines' else 200)
+                good = isinstance(value, str) and len(value) <= (MAX_LINES if key == 'lines' else 200)
             else:
                 good = type(value) in (int, float) and abs(value) < 1e12
             if not good:

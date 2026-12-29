@@ -303,7 +303,7 @@ export function fixture(pathname) {
       system: {
         hostname: "caster.local",
         platform: "Linux",
-        version: "3.17.0",
+        version: "3.18.0",
       },
       resources: {
         cpu_percent: 12.8,
@@ -468,6 +468,7 @@ export function fixture(pathname) {
         rtcm_settings: { 1077: true },
       },
     ],
+    "/api/rovers/map": { url: "", credit: "" },
     "/api/rovers/live": {
       system: "МСК-22, зона 2",
       items: [
@@ -545,10 +546,20 @@ export function fixture(pathname) {
       lines: [
         {
           code: "corner",
+          survey_id: 2,
           closed: false,
           ids: [1, 2],
           length: 24.79,
           area: 0,
+        },
+        {
+          code: "House",
+          survey_id: 2,
+          drawn: 1,
+          closed: true,
+          ids: [1, 2, 4],
+          length: 80,
+          area: 200,
         },
       ],
       bases: [{ name: "DIY-GNSS-MINI-88", lat: 53.35, lon: 83.78 }],

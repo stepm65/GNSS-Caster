@@ -3,9 +3,20 @@ import AxeBuilder from "@axe-core/playwright";
 import { fixture } from "../fixtures.mjs";
 
 const open = async (page) => {
-  await page.goto("/rovers");
-  await page.getByRole("tab", { name: "Points" }).click();
-  await expect(page.getByRole("img", { name: /Plan of points/ })).toBeVisible();
+  await page.goto("/survey");
+  await expect(plan(page)).toBeVisible();
+};
+const plan = (page) => page.getByRole("group", { name: /Plan of points/ });
+const table = (page) => page.getByRole("button", { name: /^Table: / }).click();
+const axe = async (page) => {
+  // Colours are only meaningful once transitions have ended.
+  await page.waitForFunction(() =>
+    document.getAnimations().every((item) => item.playState !== "running"),
+  );
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+    .analyze();
+  expect(violations).toEqual([]);
 };
 const catchPosts = async (page, ...paths) => {
   const sent = [];
@@ -13,7 +24,7 @@ const catchPosts = async (page, ...paths) => {
     await page.route(`**/api/rovers/${path}`, (route) => {
       if (route.request().method() !== "POST") return route.fallback();
       sent.push([path, route.request().postDataJSON()]);
-      return route.fulfill({ json: { message: "ok" } });
+      return route.fulfill({ json: { id: 7, message: "ok" } });
     });
   return sent;
 };
@@ -33,6 +44,7 @@ test("objects are searched, filtered by date, shown together and joined", async 
   const sent = await catchPosts(page, "surveys/1/join", "surveys/2/update");
   await open(page);
   expect(last("points", "survey")).toBe("2");
+  await table(page);
   await expect(page.getByRole("heading", { name: "House 12" })).toBeVisible();
   await page.getByRole("button", { name: "Rename" }).click();
   await page.getByLabel("Name of the object").fill("House 12a");
@@ -49,10 +61,13 @@ test("objects are searched, filtered by date, shown together and joined", async 
   await page.getByRole("checkbox", { name: /^Show No name/ }).check();
   await expect.poll(() => last("points", "survey")).toBe("2,1");
   await expect(page.getByRole("heading", { name: "Objects: 2" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "DXF" })).toHaveAttribute(
+  await page.getByRole("button", { name: "Download" }).click();
+  await expect(page.getByRole("menuitem", { name: "DXF" })).toHaveAttribute(
     "href",
     /survey=2%2C1&format=dxf/,
   );
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
   await page.getByRole("button", { name: /^Join into/ }).click();
   await expect.poll(() => sent.length).toBe(2);
   expect(sent.map(([, body]) => body)).toEqual([
@@ -75,8 +90,6 @@ test("the plan is zoomed by the wheel and buttons and dragged", async ({
   page,
 }) => {
   await open(page);
-  const plan = page.getByRole("img", { name: /Plan of points/ });
-  await plan.scrollIntoViewIfNeeded();
   const place = async (name) => {
     const box = await dot(page, name).boundingBox();
     return [box.x + box.width / 2, box.y + box.height / 2];
@@ -99,9 +112,7 @@ test("the plan is zoomed by the wheel and buttons and dragged", async ({
   expect(Math.abs(dragged[0] - x - 60)).toBeLessThan(3);
   expect(Math.abs(dragged[1] - y - 40)).toBeLessThan(3);
   // A drag that began on a point does not select it.
-  await expect(
-    page.getByRole("checkbox", { name: "Select 102" }),
-  ).not.toBeChecked();
+  await expect(page.getByRole("region", { name: "Point 102" })).toHaveCount(0);
   await page.getByRole("button", { name: "Show everything" }).click();
   await expect
     .poll(async () => Math.abs((await place("102"))[0] - x))
@@ -112,60 +123,229 @@ test("the plan is zoomed by the wheel and buttons and dragged", async ({
     .toBeGreaterThan(5);
 });
 
-test("points picked on the plan go to a line, another object or a file", async ({
+test("a line is drawn by taps, closed, saved and undone", async ({ page }) => {
+  const sent = await catchPosts(
+    page,
+    "surveys/2/lines",
+    "surveys/2/lines/7/delete",
+  );
+  await open(page);
+  await page.getByRole("button", { name: "Line", exact: true }).click();
+  for (const name of ["105", "103", "104"]) await dot(page, name).click();
+  await expect(page.locator('[data-line="draft"]')).toHaveCount(1);
+  await page.getByRole("button", { name: "Remove the last" }).click();
+  await dot(page, "101").click();
+  // The first point again closes the line, and the area appears.
+  await dot(page, "105").click();
+  await expect(page.getByRole("form", { name: "Line" })).toContainText("m²");
+  await axe(page);
+  await page.getByRole("textbox", { name: "Name of the line" }).fill("Yard");
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(page.locator('[data-line="draft"]')).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[0][1]).toEqual({ ids: [5, 3, 1], closed: true, name: "Yard" });
+  // Without a name it gets a number; Enter is enough.
+  await dot(page, "103").click();
+  await dot(page, "104").click();
+  await page.getByRole("textbox", { name: "Name of the line" }).press("Enter");
+  await expect.poll(() => sent.length).toBe(3);
+  expect(sent[2][1]).toEqual({ ids: [3, 4], closed: false, name: "Line 1" });
+});
+
+test("a line is opened by a tap, changed and deleted", async ({ page }) => {
+  const sent = await catchPosts(
+    page,
+    "surveys/2/lines",
+    "surveys/2/lines/1/delete",
+    "surveys/2/update",
+  );
+  await open(page);
+  const hit = (name) =>
+    page.locator(`[data-line="${name}"] [data-hit]`).dispatchEvent("click");
+  await hit("House");
+  const card = page.getByRole("region", { name: "Line House" });
+  await expect(card).toContainText("m²");
+  await card.getByRole("button", { name: "Edit" }).click();
+  await dot(page, "105").click();
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0][1]).toEqual({
+    id: 1,
+    ids: [1, 2, 4, 5],
+    closed: false,
+    name: "House",
+  });
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await hit("House");
+  await card.getByRole("button", { name: "Delete the line" }).click();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => sent.length).toBe(3);
+  expect(sent[2][1]).toEqual({
+    id: 1,
+    ids: [1, 2, 4],
+    closed: true,
+    name: "House",
+  });
+  // A line of a code becomes a drawn one when it is changed.
+  await hit("corner");
+  await page
+    .getByRole("region", { name: "Line corner" })
+    .getByRole("button", { name: "Edit" })
+    .click();
+  await dot(page, "103").click();
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect.poll(() => sent.length).toBe(4);
+  expect(sent[3][1]).toMatchObject({ ids: [1, 2, 3], instead: "corner" });
+});
+
+test("a distance is measured and nothing is saved", async ({ page }) => {
+  await open(page);
+  await page.getByRole("button", { name: "Measure" }).click();
+  await dot(page, "101").click();
+  await dot(page, "102").click();
+  const status = page.getByRole("status");
+  await expect(status).toContainText(/^[\d.]+ m/);
+  await dot(page, "104").click();
+  await dot(page, "101").click();
+  await expect(status).toContainText("m²");
+  await page.keyboard.press("Escape");
+  await expect(status).toContainText("Tap two or more points");
+});
+
+test("the plan takes the whole screen and gives it back", async ({ page }) => {
+  await open(page);
+  await expect(page.getByRole("navigation")).toBeVisible();
+  const before = await plan(page).boundingBox();
+  await page.getByRole("button", { name: "Full screen" }).click();
+  await expect
+    .poll(async () => (await plan(page).boundingBox()).x)
+    .toBeLessThan(before.x);
+  await expect(page.getByRole("button", { name: "House 12" })).toBeVisible();
+  await dot(page, "103").click();
+  await page.getByRole("button", { name: "Move" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Collapse" }).click();
+  await expect
+    .poll(async () => (await plan(page).boundingBox()).x)
+    .toBe(before.x);
+});
+
+test("a map goes under the plan only when it is asked for", async ({
+  page,
+}) => {
+  const asked = [];
+  await page.route("https://tile.openstreetmap.org/**", (route) => {
+    asked.push(route.request());
+    return route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"/>',
+    });
+  });
+  await open(page);
+  await page.getByRole("button", { name: "Layers" }).click();
+  await expect(
+    page.getByRole("link", { name: /Rosreestr map/ }),
+  ).toHaveAttribute(
+    "href",
+    /^https:\/\/nspd\.gov\.ru\/map\?zoom=[\d.]+&coordinate_x=93\d+\.\d+&coordinate_y=70\d+\.\d+/,
+  );
+  expect(asked).toEqual([]);
+  await page.getByRole("combobox", { name: "Map" }).click();
+  await page.getByRole("option", { name: "OpenStreetMap" }).click();
+  // The closing menu is still in the page for a moment.
+  await expect(page.locator('[role="listbox"]')).toHaveCount(0);
+  await expect.poll(() => asked.length).toBeGreaterThan(3);
+  expect(asked[0].url()).toMatch(/\/19\/\d+\/\d+\.png$/);
+  expect(asked[0].headers().referer).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/);
+  await expect(
+    page.getByRole("link", { name: "© OpenStreetMap" }),
+  ).toBeVisible();
+  await axe(page);
+  await page.getByRole("switch", { name: "Lines and areas" }).click();
+  await expect(page.locator('[data-line="House"]')).toHaveCount(0);
+  await page.reload();
+  await expect.poll(() => page.locator("img").count()).toBeGreaterThan(3);
+});
+
+test("picked points go to a line, another object or a file", async ({
   page,
 }) => {
   const sent = await catchPosts(
     page,
-    "points/code",
+    "surveys/2/lines",
     "points/move",
     "surveys/2/update",
   );
   await open(page);
-  await expect(page.locator('[data-line="corner"]')).toHaveCount(1);
-  for (const name of ["103", "104", "105"]) await dot(page, name).click();
-  await expect(
-    page.getByRole("checkbox", { name: "Select 104" }),
-  ).toBeChecked();
-  await expect(page.getByRole("link", { name: "CSV" })).toHaveAttribute(
+  await dot(page, "103").click();
+  await page.getByRole("button", { name: "Select more" }).click();
+  for (const name of ["104", "105"]) await dot(page, name).click();
+  await page.getByRole("button", { name: "Download" }).click();
+  await expect(page.getByRole("menuitem", { name: "CSV" })).toHaveAttribute(
     "href",
     /ids=3%2C4%2C5&format=csv/,
   );
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Join by a line" }).click();
-  await page.getByLabel(/^Name of the line/).fill("house");
-  await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  await page.getByRole("button", { name: "Select", exact: true }).click();
   await dot(page, "103").click();
-  await page.getByRole("button", { name: "Move to an object" }).click();
+  await page.getByRole("button", { name: "Move", exact: true }).click();
   await page.getByLabel(/^Name of a new object/).fill("Garage");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await table(page);
   await page.getByRole("checkbox", { name: "Close corner" }).click();
   await page.getByRole("checkbox", { name: "Join fence" }).click();
   await page
     .getByRole("combobox", { name: "Join points without a line" })
     .click();
   await page.getByRole("option", { name: "In a row" }).click();
-  await expect(page.getByRole("listbox")).toHaveCount(0);
+  // The closing menu is still in the page for a moment.
+  await expect(page.locator('[role="listbox"]')).toHaveCount(0);
   await expect.poll(() => sent.length).toBe(5);
   expect(sent.map(([, body]) => body)).toEqual([
-    { ids: [3, 4, 5], code: "house" },
+    { ids: [3, 4, 5], closed: false, name: "Line 1" },
     { ids: [3], survey_id: null, name: "Garage" },
     { closed: ["corner"] },
     { apart: ["fence"] },
     { near: 100000 },
   ]);
-  // A hidden line leaves the plan and the file.
+  await axe(page);
+  // Without its corners a drawn line leaves the plan and the file too.
   await page.getByRole("checkbox", { name: "Show corner" }).click();
   await expect(page.locator('[data-line="corner"]')).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "CSV" })).toHaveAttribute(
+  await expect(page.locator('[data-line="House"]')).toHaveCount(0);
+  await page.getByRole("button", { name: "Download" }).click();
+  await expect(page.getByRole("menuitem", { name: "DXF" })).toHaveAttribute(
     "href",
-    /code=fence&code=well|code=&code=fence|code=/,
+    /code=.*&hide=2%3A1&format=dxf/,
   );
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
-    .analyze();
-  expect(violations).toEqual([]);
+});
+
+test("everything is at hand on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  await open(page);
+  await page.getByRole("button", { name: "House 12" }).click();
+  await expect(page.getByRole("button", { name: "New object" })).toBeVisible();
+  await page
+    .getByRole("button", { name: /^House 12/ })
+    .last()
+    .click();
+  await expect(page.getByRole("button", { name: "New object" })).toHaveCount(0);
+  await dot(page, "103").click();
+  await expect(page.getByRole("region", { name: "Point 103" })).toBeVisible();
+  await axe(page);
+  await page.getByRole("button", { name: "Line from here" }).click();
+  await expect(page.getByRole("form", { name: "Line" })).toBeInViewport({
+    ratio: 1,
+  });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(375);
 });
 
 test("coordinates are copied without HTTPS too", async ({ page }) => {
@@ -177,6 +357,7 @@ test("coordinates are copied without HTTPS too", async ({ page }) => {
     };
   });
   await open(page);
+  await dot(page, "103").click();
   await page
     .getByRole("button", { name: "Copy the coordinates of 103" })
     .click();
