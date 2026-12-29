@@ -1,0 +1,169 @@
+"""A plan of the survey on a sheet: the surface, the paper, PDF and DXF."""
+import math
+from pathlib import Path
+import random
+import re
+import sys
+from types import ModuleType
+import unittest
+from unittest.mock import patch
+import zlib
+
+SOURCE = (Path(__file__).resolve().parents[1] / 'gnss-caster-install.sh').read_text(encoding='utf-8')
+
+
+def module(path, name):
+    body = SOURCE.split(f"cat > $APP/{path} << 'EOF'\n", 1)[1].split('\nEOF\n', 1)[0]
+    result = ModuleType(name)
+    exec(compile(body, path, 'exec'), result.__dict__)
+    return result
+
+
+def row(x, y, h=100.0, **more):
+    return {'x': 602000.0 + x, 'y': 2388000.0 + y, 'h': h, 'name': '1', 'kind': '', **more}
+
+
+class SheetTests(unittest.TestCase):
+    def setUp(self):
+        packages = {name: ModuleType(name) for name in ('app', 'app.ntrip')}
+        for item in packages.values():
+            item.__path__ = []
+        self.points = module('ntrip/points.py', 'app.ntrip.points')
+        with patch.dict(sys.modules, {**packages, 'app.ntrip.points': self.points}):
+            self.sheet = module('ntrip/sheet.py', 'app.ntrip.sheet')
+
+    def test_triangles_cover_the_hull_without_overlaps(self):
+        random.seed(3)
+        cases = {'net': [(i * 10.0, j * 10.0) for i in range(12) for j in range(12)],
+                 'random': [(random.uniform(0, 110), random.uniform(0, 110)) for _ in range(300)] + [(0, 0), (0, 110), (110, 0), (110, 110)]}
+        for name, places in cases.items():
+            with self.subTest(name):
+                area = lambda a, b, c: abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2
+                found = self.sheet.triangles(places)
+                self.assertAlmostEqual(sum(area(*(places[i] for i in item)) for item in found), 110 * 110, delta=0.5)
+                self.assertEqual({i for item in found for i in item}, set(range(len(places))))
+        for few in ([], [(0, 0)], [(0, 0), (1, 1)]):
+            self.assertEqual(self.sheet.triangles(few), [])
+
+    def test_contours_lie_on_their_height(self):
+        # A cone: contours are circles, closed, each at its own distance from the top.
+        rows = [row(0, 0, 110)] + [row(r * math.cos(a / 24 * math.tau), r * math.sin(a / 24 * math.tau), 110 - r / 5) for r in range(5, 41, 5) for a in range(24)]
+        points, found = self.sheet.surface(rows)
+        lines = self.sheet.contours(points, found, 1.0)
+        self.assertEqual([round(line[0]) for line in lines], list(range(103, 110)))
+        for height, path, closed in lines:
+            self.assertTrue(closed)
+            for x, y in path:
+                self.assertAlmostEqual(math.hypot(x - 602000, y - 2388000), (110 - height) * 5, delta=0.35)
+        # Heights equal to a level, a flat place, an interval that is too small.
+        flat = self.sheet.surface([row(i * 5, j * 5, 100) for i in range(4) for j in range(4)])
+        self.assertEqual(self.sheet.contours(*flat, 0.5), [])
+        with self.assertRaisesRegex(ValueError, 'Too many contours'):
+            self.sheet.contours(points, found, 0.01)
+
+    def test_there_is_no_surface_over_empty_ground(self):
+        rows = [row(i * 4 + far, j * 4, 100 + i) for far in (0, 500) for i in range(5) for j in range(5)]
+        points, found = self.sheet.surface(rows)
+        self.assertEqual(len(found), 2 * 32)
+
+    def test_contours_stop_at_buildings(self):
+        ring = [(4, -1), (6, -1), (6, 1), (4, 1)]
+        self.assertEqual(self.sheet.outside([(0, 0), (10, 0)], False, [ring]), [([(0, 0), (4, 0)], False), ([(6, 0), (10, 0)], False)])
+        loop = [(0, 0), (10, 0), (10, 10), (0, 10)]
+        parts = self.sheet.outside(loop, True, [ring])
+        self.assertEqual(len(parts), 1)
+        self.assertAlmostEqual(self.sheet.length(parts[0][0]), 38)
+        self.assertEqual(self.sheet.outside(loop, True, []), [(loop, True)])
+
+    def test_the_paper_is_chosen_by_the_size_and_the_scale(self):
+        size = lambda wide, high, **more: (lambda d: (d.width, d.height))(self.sheet.build([row(0, 0), row(high, wide)], [], self.sheet.check(more), 'S'))
+        self.assertEqual(size(70, 70), (210, 297))
+        self.assertEqual(size(150, 60), (420, 297))
+        self.assertEqual(size(150, 150), (420, 594))
+        self.assertEqual(size(150, 150, scale=1000), (210, 297))
+        self.assertEqual(size(150, 150, scale=1000, format='A3')[0] * size(150, 150, scale=1000, format='A3')[1], 420 * 297)
+        wide, high = size(700, 800)
+        self.assertGreater(high, 1600)      # nothing standard: its own size
+        with self.assertRaisesRegex(ValueError, 'does not fit'):
+            size(150, 150, format='A4')
+        with self.assertRaisesRegex(ValueError, 'does not fit'):
+            size(90000, 90000)
+        with self.assertRaisesRegex(ValueError, 'No points'):
+            self.sheet.build([], [], self.sheet.check({}), 'S')
+
+    def test_settings(self):
+        check = self.sheet.check
+        self.assertEqual((check({})['scale'], check({'scale': '2000'})['scale'], check({'interval': '0,25'})['interval']), (500, 2000, 0.25))
+        self.assertEqual(check({'roles': [['A', 'B']]})['roles'], [['A', 'B']] + [['', '']] * 5)
+        self.assertEqual(len(check({'object': 'x' * 999})['object']), 200)
+        for wrong in ({'scale': 'x'}, {'scale': 5}, {'scale': 1e9}, {'scale': float('inf')}, {'interval': 'x'}, {'interval': 'nan'}, {'interval': -1},
+                      {'format': 'A9'}, {'labels': 'x'}, []):
+            with self.subTest(wrong), self.assertRaises(ValueError):
+                check(wrong)
+
+    def plan(self, **more):
+        rows = [row(5 * i % 71, 11 * i % 97, 100 + i % 7 / 3, name=str(i), kind=kind) for i, kind in
+                enumerate([*self.points.POINT_KINDS, *[''] * 40])]
+        lines = [({'kind': kind, 'code': 'Гараж', 'closed': n % 2 == 1}, rows[n:n + 4]) for n, kind in enumerate([*self.points.LINE_KINDS, ''])]
+        return rows, lines, self.sheet.build(rows, lines, self.sheet.check({'object': 'Дом (12) \\ №1', 'interval': 0.5, **more}), 'МСК-22, зона 2')
+
+    def test_pdf_is_whole(self):
+        rows, _, drawing = self.plan()
+        body = self.sheet.pdf(drawing, 'План')
+        self.assertTrue(body.startswith(b'%PDF-1.5') and body.endswith(b'%%EOF\n'))
+        for number, place in enumerate(re.findall(rb'^(\d{10}) 00000 n', body, re.M), 1):
+            self.assertTrue(body[int(place):].startswith(b'%d 0 obj' % number))
+        self.assertEqual(int(re.search(rb'startxref\n(\d+)', body)[1]), body.index(b'xref\n0 '))
+        content = zlib.decompress(body.split(b'4 0 obj', 1)[1].split(b'stream\n', 1)[1].split(b'\nendstream', 1)[0]).decode('ascii')
+        self.assertEqual(content.count('BT'), content.count('ET'))
+        self.assertNotRegex(content, r'nan|inf|e-\d')
+        code = ''.join(f'{self.sheet.GLYPHS[char][0]:04X}' for char in 'Гараж')
+        self.assertIn(code, content)
+
+    def test_dxf_keeps_places_and_russian_layers(self):
+        rows, lines, drawing = self.plan(scale=1000)
+        body = self.sheet.dxf(drawing)
+        text = body.decode('cp1251')
+        self.assertNotRegex(text, r'@[A-Z]')      # every place of the empty drawing is filled
+        cells = text.split('\r\n')
+        self.assertIn('Водопровод', cells)
+        handles = [cells[i + 1] for i in range(0, len(cells) - 1, 2) if cells[i].strip() == '5']
+        self.assertEqual(len(handles), len(set(handles)))
+        try:
+            import ezdxf
+            from io import StringIO
+        except ImportError:
+            return
+        plan = ezdxf.read(StringIO(text.replace('\r\n', '\n')))
+        report = plan.audit()
+        self.assertFalse(report.errors + report.fixes)
+        places = [tuple(round(value, 3) for value in point.dxf.location) for point in plan.modelspace().query('POINT')]
+        self.assertEqual(places, [(round(item['y'], 3), round(item['x'], 3), round(item['h'], 3)) for item in rows])
+        water = [line for line in plan.modelspace().query('LWPOLYLINE[layer=="Водопровод"]')]
+        self.assertEqual([len(line) for line in water], [4])
+
+    def test_labels_do_not_cover_one_another(self):
+        rows = [row(i % 20, i // 20, 100 + i / 50, name=str(i)) for i in range(400)]
+        drawing = self.sheet.build(rows, [], self.sheet.check({'contours': False}), 'S')
+        self.assertGreater(drawing.skipped, 100)
+        boxes = [(x, y, x + self.sheet.text_width(words, size), y + size) for kind, layer, x, y, words, size, *_ in
+                 (item for item in drawing.items if item[0] == 'text') if layer == 'Высоты']
+        self.assertEqual(len(boxes) + drawing.skipped, 400)
+        for i, a in enumerate(boxes):
+            for b in boxes[:i]:
+                self.assertFalse(a[0] < b[2] and a[2] > b[0] and a[1] < b[3] and a[3] > b[1])
+
+    def test_strokes_of_a_slope_go_down(self):
+        rows = [row(i * 5, j * 5, 100 + i) for i in range(10) for j in range(10)]     # higher to the north
+        edge = [rows[50], rows[59]]
+        for way, down in ((edge, -1), (edge[::-1], -1)):
+            drawing = self.sheet.build(rows, [({'kind': 'slope', 'code': '', 'closed': False}, way)], self.sheet.check({}), 'S')
+            strokes = [item[2] for item in drawing.items if item[0] == 'line' and item[1] == 'Откос'][1:]
+            self.assertTrue(strokes and all((path[1][1] - path[0][1]) * down > 0 for path in strokes))
+
+    def test_installed_and_wired(self):
+        self.assertIn('repair_installed_app_file_from_installer "ntrip/sheet.py"', SOURCE)
+
+
+if __name__ == '__main__':
+    unittest.main()

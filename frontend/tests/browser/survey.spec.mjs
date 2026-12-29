@@ -399,6 +399,64 @@ test("a slow and failing portal still gives the whole map", async ({
   await expect(left).toHaveCount(0, { timeout: 15000 });
 });
 
+test("a plan is made on a sheet with a stamp", async ({ page }) => {
+  const asked = [];
+  let refuse = true;
+  await page.route("**/api/rovers/sheet/file?*", (route) => {
+    asked.push(new URL(route.request().url()).searchParams);
+    if (refuse)
+      return route.fulfill({
+        status: 400,
+        json: {
+          error:
+            "The drawing does not fit the paper: choose a smaller scale or a larger format",
+        },
+      });
+    return route.fulfill({
+      contentType: "application/pdf",
+      headers: {
+        "content-disposition": "attachment; filename=plan_1-1000.pdf",
+        "x-labels-skipped": "3",
+      },
+      body: "%PDF-1.5",
+    });
+  });
+  const sent = await catchPosts(page, "sheet");
+  await open(page);
+  await page.getByRole("button", { name: "Download" }).click();
+  await page.getByRole("menuitem", { name: /Topographic plan/ }).click();
+  const form = page.getByRole("dialog");
+  await expect(form.getByRole("textbox", { name: "Object" })).toHaveValue(
+    "House 12",
+  );
+  await axe(page);
+  await form.getByRole("combobox", { name: "Paper" }).click();
+  await page.getByRole("option", { name: "A4" }).click();
+  await form.getByRole("button", { name: "Download PDF" }).click();
+  await expect(form.getByText(/does not fit the paper/)).toBeVisible();
+  expect(sent).toEqual([]);
+  refuse = false;
+  await form.getByRole("combobox", { name: /^Scale/ }).click();
+  await page.getByRole("option", { name: "1:1000", exact: true }).click();
+  await form.getByRole("textbox", { name: "Surname 5" }).fill("Петров");
+  const file = page.waitForEvent("download");
+  await form.getByRole("button", { name: "Download PDF" }).click();
+  expect((await file).suggestedFilename()).toBe("plan_1-1000.pdf");
+  await expect(form.getByText(/Labels without room: 3/)).toBeVisible();
+  const settings = JSON.parse(asked.at(-1).get("settings"));
+  expect(settings).toMatchObject({ scale: 1000, format: "A4", interval: 0 });
+  expect(settings.roles[4]).toEqual(["Инженер", "Петров"]);
+  expect(asked.at(-1).get("survey")).toBe("2");
+  expect(sent[0][1].scale).toBe(1000);
+  // Any other scale.
+  await form.getByRole("combobox", { name: /^Scale/ }).click();
+  await page.getByRole("option", { name: "Another one" }).click();
+  await form.getByRole("spinbutton", { name: "Scale 1:" }).fill("750");
+  await form.getByRole("button", { name: "Download DXF" }).click();
+  await expect.poll(() => asked.at(-1).get("format")).toBe("dxf");
+  expect(JSON.parse(asked.at(-1).get("settings")).scale).toBe(750);
+});
+
 test("lines and points know what they are", async ({ page }) => {
   const sent = await catchPosts(
     page,
