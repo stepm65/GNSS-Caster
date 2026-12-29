@@ -108,6 +108,10 @@ const groups = [
         label: "Points and coordinates in the bot",
         help: "The coordinates of points and files with them pass through the servers of Telegram.",
       }),
+      field("telegram_crew", "boolean", {
+        label: "Field crew in the notification chat",
+        help: "Everyone in the notification chat may begin objects, name points and lines and download files. The rest stays with the administrator.",
+      }),
       ...[
         "station_up",
         "station_down",

@@ -6,6 +6,7 @@ from pathlib import Path
 import random
 import tempfile
 from types import SimpleNamespace
+import time
 import unittest
 
 SOURCE = (Path(__file__).resolve().parents[1] / 'gnss-caster-install.sh').read_text(encoding='utf-8')
@@ -168,6 +169,145 @@ class RoverPointTests(unittest.TestCase):
         parts = [row['id'] for skip in range(0, 1000, 70) for row in self.store.points(limit=70, skip=skip)]
         self.assertEqual((len(parts), len(set(parts))), (1000, 1000))
         self.assertEqual((self.store.count(), self.store.count(rover_id=1), self.store.count(400)), (1000, 500, 100))
+
+    # -- objects and lines ------------------------------------------------
+    def put(self, *rows):
+        """(name, code, started, north) as points of rover 1 without an object."""
+        with self.store._database() as db:
+            db.executemany("INSERT INTO point(rover_id,rover,name,code,started,ended,lat,lon,alt,geoid,pole,readings,spread)"
+                           " VALUES (1,'r',?,?,?,?,?,83,200,0,2,9,0.01)",
+                           [(name, code, at, at + 20, 53 + north / 111320) for name, code, at, north in rows])
+        self.store = self.create()
+
+    def add(self, at, north, rover=1):
+        """A new point as the caster saves it; returns its object."""
+        with self.store._database() as db:
+            place = {'lat': 53 + north / 111320, 'lon': 83.0}
+            number = self.store._object_for(db, rover, at, place, 50.0)
+            db.execute("INSERT INTO point(rover_id,rover,name,started,ended,lat,lon,alt,geoid,pole,readings,spread,survey_id)"
+                       " VALUES (?,'r','x',?,?,?,83,1,1,1,3,0,?)", (rover, at, at + 10, place['lat'], number))
+            return number
+
+    def test_old_points_are_sorted_by_place_and_time(self):
+        day = 86400 * 20000 + 40000
+        self.put(('1', '', day, 0), ('2', '', day + 600, 40), ('3', '', day + 900, 900), ('4', '', day + 1200, 20), ('5', '', day + 9 * 86400, 0))
+        self.assertEqual([(item['points'], item['started'] - day) for item in self.store.surveys()], [(1, 9 * 86400), (3, 0), (1, 900)])
+        self.assertEqual(self.create().surveys(), self.store.surveys())
+
+    def test_a_new_place_is_a_new_object_and_a_return_is_the_old_one(self):
+        now = int(self.ns['time'].time()) - 4000
+        house = self.add(now, 0)
+        self.assertEqual(self.add(now + 60, 45), house)
+        self.assertEqual(self.add(now + 120, 90), house)        # from point to point, as along a road
+        far = self.add(now + 180, 500)
+        self.assertNotEqual(far, house)
+        self.assertEqual(self.add(now + 240, 10), house)
+        self.assertEqual(self.add(now + 250, 510, rover=2), far)     # another rover on the same place helps
+
+    def test_an_object_begun_by_a_person_takes_everything(self):
+        now = int(self.ns['time'].time())
+        auto = self.add(now - 100, 0)
+        first = self.store.begin_survey(' House   1 ')
+        second = self.store.begin_survey('House 2', 1)
+        self.assertEqual(self.store.surveys(number=second)[0]['name'], 'House 2')
+        self.assertEqual(self.add(now + 5, 10), second)          # next door, though the first place is near
+        self.assertEqual(self.add(now + 6, 9000), second)
+        self.assertEqual(self.add(now + 7, 0, rover=2), first)   # begun for every rover
+        self.store.begin_survey('House 3', 1)
+        self.store.begin_survey('House 4', 1)                    # the unused one is replaced
+        self.assertEqual({item['name'] for item in self.store.surveys() if not item['points']}, {'House 4'})
+        self.assertEqual({item['id'] for item in self.store.surveys() if item['points']}, {auto, first, second})
+        with self.assertRaises(ValueError):
+            self.store.begin_survey('x' * 61)
+
+    def test_a_forgotten_beginning_is_put_right_from_a_point(self):
+        now = int(self.ns['time'].time()) - 1000
+        old = [self.add(now + i, i) for i in range(5)]
+        ids = [row['id'] for row in self.store.points()][::-1]
+        new = self.store.begin_from(ids[2], 'House 2')
+        self.assertEqual({item['id']: item['points'] for item in self.store.surveys()}, {old[0]: 2, new: 3})
+        self.assertEqual(self.add(now + 50, 0), new)
+        self.assertEqual(self.store.begin_from(ids[2], 'House 2b'), new)     # already the first point
+        self.assertEqual(self.store.survey(new)['name'], 'House 2b')
+
+    def test_points_are_moved_and_objects_joined_and_found(self):
+        now = int(self.ns['time'].time()) - 1000
+        a, b = self.add(now, 0), self.add(now + 10, 900)
+        first, second = [row['id'] for row in self.store.points()][::-1]
+        self.store.change_survey(a, {'name': 'Склад Мира', 'code': 'забор'})
+        self.store.set_code([second], 'Дорога')
+        self.store.rename(second, {'name': '77'})
+        for search, found in (('мира', [a]), ('ДОРОГА', [b]), ('77', [b]), ('7', []), ('', [b, a])):
+            self.assertEqual([item['id'] for item in self.store.surveys(search)], found, search)
+        self.assertEqual([item['id'] for item in self.store.surveys(since=now + 15)], [b])
+        self.assertEqual([item['id'] for item in self.store.surveys(until=now + 5)], [a])
+        self.assertEqual(self.store.surveys(rover_id=2), [])
+        number = self.store.move([second], None, 'New')
+        self.assertEqual([item['name'] for item in self.store.surveys()], ['New', 'Склад Мира'])     # the empty one is gone
+        self.store.join_surveys([number], a)
+        self.assertEqual([(item['id'], item['points']) for item in self.store.surveys()], [(a, 2)])
+        self.assertEqual((self.store.count(surveys=[a]), self.store.count(ids=[first]), self.store.count(codes=['Дорога'])), (2, 1, 1))
+        for wrong in (lambda: self.store.join_surveys([a], a), lambda: self.store.move([first], 999), lambda: self.store.move([999])):
+            with self.assertRaises(ValueError):
+                wrong()
+
+    def test_points_of_every_object_have_their_own_numbers_and_line(self):
+        self.store.configure(1, {'record': True})
+        self.stay()
+        self.store.gone(1)
+        self.store.begin_from(self.store.points()[0]['id'], 'A')
+        self.store.change_survey(self.store.surveys()[0]['id'], {'code': 'fence'})
+        self.assertEqual((self.store.points()[0]['name'], self.store.points()[0]['code']), ('1', ''))
+        self.stay()
+        self.store.gone(1)
+        self.assertEqual((self.store.points()[0]['name'], self.store.points()[0]['code']), ('2', 'fence'))
+
+    def test_lines_join_objects_and_near_points(self):
+        self.put(('1', '', 100, 0), ('2', '', 110, 10), ('a', 'house', 120, 0), ('3', '', 130, 200), ('b', 'house', 140, 60),
+                 ('4', '', 150, 210), ('c', 'house', 160, 30), ('p', 'tree', 170, 0), ('q', 'tree', 180, 9))
+        number = self.store.surveys()[0]['id']
+        self.store.join_surveys([item['id'] for item in self.store.surveys()][1:], number)
+        far = lambda a, b: abs(a[0] - b[0]) * 111320
+        def lines():
+            rows = self.store.points()
+            names = {row['id']: row['name'] for row in rows}
+            return {(line['code'], ''.join(names[i] for i in line['ids'])): line
+                    for line in self.ns['survey_lines'](rows, self.store.surveys(), far)}
+        self.assertEqual(set(lines()), {('house', 'abc'), ('tree', 'pq')})
+        self.store.change_survey(number, {'near': 50})
+        self.assertEqual(set(lines()), {('', '12'), ('', '34'), ('house', 'abc'), ('tree', 'pq')})
+        self.assertAlmostEqual(lines()['house', 'abc']['length'], 90, 3)
+        self.store.change_survey(number, {'closed': ['house'], 'apart': ['tree'], 'near': 0})
+        self.assertEqual(set(lines()), {('house', 'abc')})
+        self.assertAlmostEqual(lines()['house', 'abc']['length'], 120, 3)
+        self.store.change_survey(number, {'near': 100000})
+        self.assertIn(('', '1234'), lines())
+        self.assertEqual(self.store.surveys()[0]['lines']['closed'], ['house'])
+        for wrong in ({'near': -1}, {'near': 'x'}, {'closed': 'house'}, {'name': 'x' * 61}):
+            with self.assertRaises(ValueError):
+                self.store.change_survey(number, wrong)
+
+    def test_the_area_of_a_closed_object(self):
+        corner = lambda i, x, y: {'id': i, 'rover_id': 1, 'code': 'h', 'started': i, 'lat': 53, 'lon': 83, 'alt': 1, 'pole': 0, 'x': x, 'y': y, 'survey_id': 5}
+        rows = [corner(1, 1000, 5000), corner(2, 1000, 5010), corner(3, 1020, 5010), corner(4, 1020, 5000)]
+        survey = {'id': 5, 'lines': {'near': 0, 'closed': ['h'], 'apart': []}}
+        self.assertAlmostEqual(self.ns['survey_lines'](rows, [survey], lambda a, b: 1.0)[0]['area'], 200)
+
+    def test_dxf_is_read_by_a_cad_library(self):
+        rows = [{'id': i, 'name': f'т{i}', 'code': 'дом', 'x': 100.0 + i, 'y': 200.0, 'h': 5.0} for i in range(3)]
+        text = self.ns['points_dxf'](rows, [({'closed': True}, rows + rows[:1]), ({'closed': False}, rows)])
+        cells = text.split('\r\n')
+        self.assertEqual((cells.count('POINT'), cells.count('POLYLINE'), cells.count('VERTEX'), cells.count('SEQEND')), (3, 2, 6, 2))
+        try:
+            import ezdxf
+        except ImportError:
+            return
+        from io import StringIO
+        drawing = ezdxf.read(StringIO(text.replace('\r\n', '\n')))
+        self.assertFalse(drawing.audit().errors)
+        lines = drawing.modelspace().query('POLYLINE')
+        self.assertEqual([(line.is_closed, line.is_3d_polyline, len(line.vertices)) for line in lines], [(True, True, 3), (False, True, 3)])
+        self.assertEqual(tuple(lines[1].vertices[2].dxf.location), (200.0, 102.0, 5.0))
 
     def test_names_settings_and_a_restart(self):
         self.store.configure(1, {'record': True, 'pole': 2})

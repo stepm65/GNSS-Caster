@@ -21,7 +21,7 @@ ROVER = {
     'settings': {'record': False, 'pole': 2.0}}
 POINT = {
     'id': 9, 'name': '15', 'code': 'a&b', 'started': 1_800_000_000, 'ended': 1_800_000_020, 'spread': 0.006, 'readings': 9, 'satellites': 28,
-    'pole': 2.0, 'rover': 'r', 'lat': 53.1, 'lon': 83.2, 'x': 611222.2, 'y': 2333444.9, 'h': 136.5, 'distance': None, 'visit': None}
+    'pole': 2.0, 'rover': 'r', 'survey_id': 4, 'lat': 53.1, 'lon': 83.2, 'x': 611222.2, 'y': 2333444.9, 'h': 136.5, 'distance': None, 'visit': None}
 
 
 class BotTests(unittest.TestCase):
@@ -35,7 +35,12 @@ class BotTests(unittest.TestCase):
         notify._call = self.call
         notify._set_setting = self.save
         self.notify = notify
-        self.survey = NS(live=lambda: [ROVER], points=lambda since, rover, limit, skip=0: ([POINT], {}), count=lambda since: 1, point=lambda i: (POINT if i == 9 else None, {}),
+        self.objects = [{'id': 4, 'name': 'Shed <1>', 'code': '', 'started': 1_800_000_000, 'ended': 1_800_000_900, 'points': 11,
+                         'rovers': ['r'], 'distance': 120.0},
+                        {'id': 3, 'name': '', 'code': 'c', 'started': 1_800_000_000, 'ended': 1_800_000_900, 'points': 1, 'rovers': [], 'distance': None}]
+        self.survey = NS(live=lambda: [ROVER], points=lambda **asked: ([POINT], {}), count=lambda *since, **asked: 1,
+                         surveys=lambda number=None, limit=9: [item for item in self.objects if number in (None, item['id'])][:limit],
+                         begin=Mock(return_value=4), begin_from=Mock(return_value=4), change=Mock(return_value=True), set_code=Mock(), point=lambda i: (POINT if i == 9 else None, {}),
                          configure=Mock(return_value={'pole': 2.086}), rename=Mock(), file=Mock())
         app = ModuleType('app')
         app.notify, app.geo = notify, NS(title=lambda system: 'MSK')
@@ -56,6 +61,7 @@ class BotTests(unittest.TestCase):
         exec(compile(module('bot'), 'bot.py', 'exec'), self.ns)
         self.helper = self.ns['_helper'] = Mock(return_value=NS(returncode=0, stderr=''))
         self.bot = self.ns['Bot'](NS(app_context=nullcontext, extensions={'survey': self.survey}))
+        self.offer_keys, self.bot.offer_keys = self.bot.offer_keys, Mock()
         self.number = 0
 
     def call(self, token, method, params, timeout=15):
@@ -90,7 +96,7 @@ class BotTests(unittest.TestCase):
     def test_every_screen_opens_in_both_languages_and_fits_telegram(self):
         for language in ('en', 'ru'):
             self.settings['language'] = language
-            for path in ('home', 'stations', 'rovers', 'rover:3', 'points', 'points:7:0', 'point:9', 'server', 'events', 'mute',
+            for path in ('home', 'stations', 'rovers', 'rover:3', 'points', 'points:7:0', 'points:o3:0', 'objects', 'pick', 'point:9', 'server', 'events', 'mute',
                          'ask:reboot', 'help', 'ready', 'status', 'restart'):
                 with self.subTest(path, language=language):
                     answer, shown = self.tap(path)
@@ -98,7 +104,7 @@ class BotTests(unittest.TestCase):
                     self.assertEqual(shown[1]['message_id'], 4)
                     for row in json.loads(shown[1]['reply_markup'])['inline_keyboard']:
                         for button in row:
-                            self.assertLessEqual(len(button['callback_data'].encode()), 64)
+                            self.assertLessEqual(len(button.get('callback_data', '').encode()), 64)
                     self.assertEqual(bool(set('абвгдежзиклмнопрстуя') & set(shown[1]['text'].lower())), language == 'ru', shown[1]['text'])
         self.assertIn('r &lt;1&gt;', self.tap('rover:3')[1][1]['text'])
         self.assertIn('a&amp;b', self.tap('point:9')[1][1]['text'])
@@ -140,6 +146,135 @@ class BotTests(unittest.TestCase):
         self.bot = self.ns['Bot'](self.bot.app)
         self.tap(button)
         self.helper.assert_called_once()
+
+    def test_coordinates_are_copied_by_a_tap(self):
+        copy = self.notify.copy_place('\U0001f4cd Точка 3 записана\n602651.880 2388137.031 200.125')
+        mark = json.loads(copy['entities'])[0]
+        text = '\U0001f4cd Точка 3 записана\n602651.880 2388137.031 200.125'.encode('utf-16-le')
+        self.assertEqual(text[mark['offset'] * 2:(mark['offset'] + mark['length']) * 2].decode('utf-16-le'), '602651.880 2388137.031 200.125')
+        buttons = json.loads(copy['reply_markup'])['inline_keyboard'][0]
+        self.assertEqual([(b['text'], b['copy_text']['text']) for b in buttons],
+                         [('📋 X Y H', '602651.880 2388137.031 200.125'), ('📋 X', '602651.880'), ('📋 Y', '2388137.031'), ('📋 H', '200.125')])
+        degrees = json.loads(self.notify.copy_place('p\n-53.12345678 83.12345678 200.125')['reply_markup'])
+        self.assertEqual(degrees['inline_keyboard'][0][1]['text'], '📋 B')
+        self.assertEqual(self.notify.copy_place('no numbers'), {})
+
+    def ask_and_say(self, path, text, kind='private', person=7, chat=5):
+        self.tap(path, kind, person, chat)
+        return self.say(text, kind, person, chat)
+
+    def test_objects_are_begun_named_and_divided_in_the_chat(self):
+        shown = self.ask_and_say('new', ' House   12 ')
+        self.survey.begin.assert_called_once_with('House 12', ROVER['rover_id'])
+        self.assertIn('House 12 has begun', shown[-1][1]['text'])
+        self.assertIn('Recording of points of r <1> is off', shown[-1][1]['text'])
+        self.assertIn('New object', shown[-1][1]['reply_markup'])
+        self.say('/new Yard 5: north')
+        self.survey.begin.assert_called_with('Yard 5: north', ROVER['rover_id'])
+        self.ask_and_say('new', '-')
+        self.survey.begin.assert_called_with('', ROVER['rover_id'])
+        self.ask_and_say('from:9', 'Garage')
+        self.survey.begin_from.assert_called_once_with(9, 'Garage')
+        self.ask_and_say('title:4', 'Barn')
+        self.survey.change.assert_called_once_with(4, {'name': 'Barn'})
+        self.ask_and_say('code:9', 'fence')
+        self.survey.set_code.assert_called_once_with([9], 'fence')
+        self.survey.change.assert_called_with(4, {'code': 'fence'})
+        self.assertIn('object begun: House 12', str(self.journal.call_args_list))
+        self.survey.begin.side_effect = ValueError
+        self.assertIn('does not fit', str(self.ask_and_say('new', 'x' * 99)))
+
+    def test_a_big_button_asks_for_a_name_and_that_is_all(self):
+        self.settings.update(chat_id='-6', crew=True, language='ru', token='42:x')
+        self.answers['sendMessage'] = {'ok': True, 'result': {'message_id': 77}}
+        def write(text, person=9, **more):
+            return self.give({'message': {'message_id': 30, 'text': text, 'date': int(time.time()), 'chat': {'id': -6, 'type': 'supergroup'},
+                                          'from': {'id': person, 'first_name': 'Иван <b>'}, **more}})
+        (method, asked), = write('🆕 Новый объект', reply_to_message={'message_id': 12})
+        self.assertEqual(method, 'sendMessage')
+        self.assertIn('<a href="tg://user?id=9">Иван &lt;b&gt;</a>, Как назвать', asked['text'])
+        self.assertEqual(json.loads(asked['reply_markup']), {'force_reply': True, 'selective': True})
+        self.assertEqual(json.loads(asked['reply_parameters'])['message_id'], 30)
+        self.assertEqual(write('Дом 3', 10, reply_to_message={'message_id': 77}), [])       # somebody else
+        (_, done), = write('Дом 12', reply_to_message={'message_id': 77})
+        self.survey.begin.assert_called_once_with('Дом 12', ROVER['rover_id'])
+        self.assertIn('Объект «Дом 12» начат', done['text'])
+        self.assertEqual(json.loads(done['reply_markup'])['keyboard'][0], [{'text': '🆕 Новый объект'}])
+        question = {'message_id': 77, 'from': {'id': 42}, 'text': '✍️ Иван, Как назвать'}
+        self.assertIn('устарел', write('Дом 14', reply_to_message=question)[0][1]['text'])
+        self.assertEqual(write('Дом 14', reply_to_message={**question, 'from': {'id': 43}}), [])
+        self.survey.begin.assert_called_once()
+        self.assertIn('Объекты', write('🏠 Объекты')[0][1]['text'])
+        self.settings['points'] = False
+        self.assertEqual(write('🆕 Новый объект'), [])
+
+    def test_big_buttons_are_given_once_and_taken_back(self):
+        def offered():
+            self.calls.clear()
+            self.offer_keys({**self.settings, 'keys': self.saved.get('telegram_keys', '')})
+            return [(params['chat_id'], 'remove' if 'remove_keyboard' in params['reply_markup'] else 'give') for _, params in self.calls]
+        self.settings.update(token='42:x', chat_id='-6', crew=False, points=False)
+        self.assertEqual(offered(), [])
+        self.settings['points'] = True
+        self.assertEqual(offered(), [('5', 'give')])
+        self.settings['crew'] = True
+        self.answers['sendMessage'] = {'ok': False, 'error_code': None}
+        self.assertEqual(offered(), [('-6', 'give')])       # no network: tried again
+        self.answers['sendMessage'] = {'ok': True}
+        self.assertEqual(offered(), [('-6', 'give')])
+        self.assertEqual(offered(), [])
+        self.settings['language'] = 'ru'
+        self.assertEqual(offered(), [('-6', 'give'), ('5', 'give')])
+        self.settings['crew'] = False
+        self.answers['sendMessage'] = {'ok': False, 'error_code': 403}
+        self.assertEqual(offered(), [('-6', 'remove')])
+        self.assertEqual(offered(), [])
+
+    def test_several_rovers_are_asked_whose_object_it_is(self):
+        self.survey.live = lambda: [ROVER, {**ROVER, 'rover_id': 8, 'online': False}]
+        self.ask_and_say('new', 'Only one is connected')
+        self.survey.begin.assert_called_once_with('Only one is connected', 3)
+        self.survey.begin.reset_mock()
+        self.survey.live = lambda: [ROVER, {**ROVER, 'rover_id': 8, 'rover': 'second'}]
+        self.assertIn('new:8', str(self.tap('new')[-1][1]['reply_markup']))
+        self.ask_and_say('new:8', 'A')
+        self.survey.begin.assert_called_once_with('A', 8)
+
+    def test_a_crew_keeps_its_objects_and_nothing_else(self):
+        self.settings.update(chat_id='6', crew=False)
+        self.assertEqual(self.tap('points', 'group', 9, 6), [])
+        self.settings['crew'] = True
+        self.answers['getChatMember'] = {'ok': True, 'result': {'status': 'member'}}
+        self.answers['sendMessage'] = {'ok': True, 'result': {}}
+        self.assertIn('new', str(self.tap('home', 'group', 9, 6)[-1][1]['reply_markup']))
+        self.ask_and_say('new', 'House', 'group', 9, 6)
+        self.survey.begin.assert_called_once()
+        for path in ('server', 'events', 'quiet:60', 'record:3:0', 'pole:3', 'ask:restart', 'backup', 'stations', 'rover:3'):
+            answer = self.tap(path, 'group', 9, 6)
+            self.assertEqual([method for method, _ in answer], ['answerCallbackQuery'], path)
+            self.assertIn('administrator', answer[0][1]['text'])
+        self.assertEqual(self.say('/restart', 'group', 9, 6), [])
+        self.helper.assert_not_called()
+        self.survey.configure.assert_not_called()
+        self.settings['points'] = False
+        self.assertIn('switched off', str(self.tap('new', 'group', 9, 6)))
+
+    def test_a_message_about_a_point_has_buttons_when_they_are_answered(self):
+        message = self.ns['point_message']({**POINT, 'object': 'House', 'visit': None})
+        self.assertTrue(message.endswith('#point:9'))
+        outbox = self.notify.NotificationOutbox.__new__(self.notify.NotificationOutbox)
+        outbox.now = lambda: 0
+        for crew, admin, rows in ((False, '5', 3), (True, '1', 3), (False, '1', 1)):
+            self.calls.clear()
+            outbox.deliver({'event': 'notify_point', 'text': message, 'created': 0, 'occurred': 0},
+                           {**self.settings, 'crew': crew, 'admin_id': admin})
+            sent = self.calls[-1][1]
+            self.assertNotIn('#point', sent['text'])
+            self.assertIn('Object: House', sent['text'])
+            keys = json.loads(sent['reply_markup'])['inline_keyboard']
+            self.assertEqual(len(keys), rows)
+            if rows > 1:
+                self.assertEqual(keys[1][0]['callback_data'], 'from:9')
 
     def test_a_permit_expires(self):
         button = self.permit('restart')

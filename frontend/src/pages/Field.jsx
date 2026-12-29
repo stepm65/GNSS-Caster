@@ -6,11 +6,11 @@ import {
   Box,
   Button,
   Checkbox,
-  MenuItem,
   Stack,
   TextField,
   Typography,
 } from "@mui/material";
+import { copyText } from "../clipboard";
 import { Session } from "../session";
 import { api } from "../api";
 import { useAction, useResource } from "../hooks";
@@ -29,7 +29,15 @@ import {
   date,
   number,
 } from "../components";
-import { plan } from "../plan";
+import { Plan } from "./Plan";
+import {
+  Lines,
+  ObjectActions,
+  ObjectList,
+  Picked,
+  title as objectTitle,
+  useSurvey,
+} from "./Survey";
 
 const solutions = {
   0: "No solution",
@@ -52,14 +60,14 @@ const problems = {
     "Corrections reach the rover too late, so points are not recorded. Check the mobile connection.",
   rare: "The position comes rarely, so a point needs a longer stop: at least three readings.",
 };
-const metres = (value, digits = 3) =>
+export const metres = (value, digits = 3) =>
   value == null
     ? "—"
     : new Intl.NumberFormat(getLocale(), {
         minimumFractionDigits: digits,
         maximumFractionDigits: digits,
       }).format(value);
-const far = (value) =>
+export const far = (value) =>
   value == null
     ? "—"
     : value < 1000
@@ -95,6 +103,14 @@ const recording = [
     min: 0.01,
     max: 0.5,
     help: "Larger if the pole is held by hand.",
+  },
+  {
+    key: "apart",
+    type: "number",
+    label: "A new object begins farther than (m)",
+    min: 5,
+    max: 100000,
+    help: "From the nearest point of the object. Neighbouring houses are too near for this: begin them by the button here or in Telegram.",
   },
   {
     key: "track",
@@ -212,8 +228,12 @@ export function RoversNow() {
                     sx={{ mt: 2, fontFamily: "monospace" }}
                   >
                     {r.x != null
-                      ? `${resource.data.system}: X ${metres(r.x)}  Y ${metres(r.y)}  H ${metres(r.h)}`
-                      : `${fix.lat.toFixed(8)}, ${fix.lon.toFixed(8)}, ${metres(fix.alt)}`}
+                      ? `${resource.data.system}: X ${metres(r.x)}  Y ${metres(r.y)}  `
+                      : `${fix.lat.toFixed(8)}, ${fix.lon.toFixed(8)}, `}
+                    {t("H of the antenna {0}, of the ground {1}", [
+                      metres(r.x != null ? r.h : fix.alt),
+                      metres((r.x != null ? r.h : fix.alt) - r.settings.pole),
+                    ])}
                   </Typography>
                 </>
               ) : (
@@ -246,78 +266,14 @@ export function RoversNow() {
   );
 }
 
-function Plan({ points, track, bases }) {
-  const drawing = plan(points, track, bases);
-  if (!drawing) return null;
-  const { width, height, scale } = drawing;
-  return (
-    <Box sx={{ mb: 3 }}>
-      <Box
-        component="svg"
-        viewBox={`0 0 ${width} ${height}`}
-        role="img"
-        aria-label={t("Plan of points, north is up")}
-        sx={{
-          width: 1,
-          maxHeight: 460,
-          borderRadius: 2,
-          bgcolor: "action.hover",
-          color: "text.primary",
-        }}
-      >
-        {drawing.track.map((line, i) => (
-          <polyline
-            key={i}
-            points={line}
-            fill="none"
-            stroke="currentColor"
-            strokeOpacity="0.35"
-            strokeWidth="1.5"
-          />
-        ))}
-        {drawing.bases.map((b) => (
-          <g key={b.name}>
-            <path
-              d={`M${b.x} ${b.y - 9} l8 15 h-16 z`}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            />
-            <text x={b.x + 12} y={b.y + 5} fontSize="13" fill="currentColor">
-              {b.name}
-            </text>
-          </g>
-        ))}
-        {drawing.points.map((p) => (
-          <g key={p.id}>
-            <title>{[p.name, p.code].filter(Boolean).join(" · ")}</title>
-            <circle cx={p.x} cy={p.y} r="4" fill="#ffb74d" stroke="#5d3a00" />
-            {drawing.labels && (
-              <text x={p.x + 7} y={p.y - 6} fontSize="12" fill="currentColor">
-                {p.name}
-              </text>
-            )}
-          </g>
-        ))}
-        <g stroke="currentColor" strokeWidth="2" fill="none">
-          <path d={`M16 ${height - 22} v6 h${scale.pixels} v-6`} />
-        </g>
-        <text x={16} y={height - 28} fontSize="12" fill="currentColor">
-          {far(scale.metres)}
-        </text>
-      </Box>
-      {drawing.far.length > 0 && (
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          {t("Outside the plan, too far away: {0}", [drawing.far.join(", ")])}
-        </Typography>
-      )}
-    </Box>
-  );
-}
-
 const point = [
   { key: "name", label: "Point name", required: true, maxLength: 40 },
-  { key: "code", label: "Code or note", maxLength: 80 },
+  {
+    key: "code",
+    label: "Line or note",
+    maxLength: 80,
+    help: "Points of an object with one name of the line are joined.",
+  },
   {
     key: "pole",
     type: "number",
@@ -329,204 +285,281 @@ const point = [
 const formats = [
   ["csv", "CSV"],
   ["txt", "TXT for CAD"],
+  ["dxf", "DXF"],
   ["kml", "KML"],
   ["geojson", "GeoJSON"],
 ];
 export function Points({ rovers = [] }) {
   const { canEdit } = useContext(Session),
     action = useAction();
-  const [days, setDays] = useState(7),
-    [rover, setRover] = useState(""),
+  const survey = useSurvey(),
     [picked, setPicked] = useState([]),
+    [hidden, setHidden] = useState([]),
+    [way, setWay] = useState(false),
     [edit, setEdit] = useState(null),
     [confirm, setConfirm] = useState(false);
-  const query = `days=${days}${rover ? `&rover_id=${rover}` : ""}`,
-    resource = useResource(`/api/rovers/points?${query}`, 15000),
+  const { shown } = survey,
+    names = shown.map((s) => s.id).join(","),
+    walker =
+      way &&
+      rovers.find((r) => shown.some((s) => s.rovers.includes(r.username)));
+  const resource = useResource(
+      names ? `/api/rovers/points?survey=${names}` : null,
+      15000,
+    ),
     track = useResource(
-      rover
-        ? `/api/rovers/${rover}/track?days=${Math.min(days || 90, 90)}`
+      walker
+        ? `/api/rovers/${walker.id}/track?since=${Math.min(...shown.map((s) => s.started)) - 300}&until=${Math.max(...shown.map((s) => s.ended)) + 300}`
         : null,
       60000,
     );
+  const again = () => {
+    survey.refresh();
+    resource.refresh();
+  };
   const data = resource.data,
-    rows = data?.items || [],
+    every = (names && data?.items) || [],
+    rows = every.filter((r) => !hidden.includes(r.code)),
     flat = rows.some((r) => r.x != null) || (data && data.system !== "WGS84"),
     selected = picked.filter((id) => rows.some((r) => r.id === id)),
     all = rows.length > 0 && selected.length === rows.length;
+  // A file holds the picked points or everything that is seen.
+  const file = new URLSearchParams(
+    selected.length ? { ids: selected.join(",") } : { survey: names },
+  );
+  if (!selected.length && hidden.length)
+    new Set(rows.map((r) => r.code)).forEach((code) =>
+      file.append("code", code),
+    );
+  const title =
+    shown.length === 1
+      ? objectTitle(shown[0])
+      : shown.length
+        ? t("Objects: {0}", [number(shown.length)])
+        : t("Points");
   return (
     <Stack spacing={3}>
-      <Panel
-        title={t("Points")}
-        caption={
-          data ? t("Coordinate system: {0}", [t(data.system)]) : undefined
-        }
+      <Box
+        sx={{
+          display: "grid",
+          gap: 3,
+          alignItems: "start",
+          gridTemplateColumns: {
+            xs: "minmax(0,1fr)",
+            lg: "300px minmax(0,1fr)",
+          },
+        }}
       >
-        <Stack
-          direction="row"
-          useFlexGap
-          flexWrap="wrap"
-          spacing={2}
-          alignItems="center"
-          sx={{ mb: 2 }}
+        <ObjectList survey={survey} rovers={rovers} canEdit={canEdit} />
+        <Panel
+          title={title}
+          caption={
+            data ? t("Coordinate system: {0}", [t(data.system)]) : undefined
+          }
         >
-          <TextField
-            select
-            size="small"
-            label={t("Period")}
-            value={days}
-            onChange={(e) => setDays(e.target.value)}
-            sx={{ minWidth: 150 }}
+          <Stack
+            direction="row"
+            useFlexGap
+            flexWrap="wrap"
+            spacing={1}
+            alignItems="center"
+            sx={{ mb: 2 }}
           >
-            {[
-              [1, t("{0} d", [1])],
-              [7, t("{0} d", [7])],
-              [30, t("{0} d", [30])],
-              [365, t("{0} d", [365])],
-              [0, t("All the time")],
-            ].map(([value, name]) => (
-              <MenuItem key={value} value={value}>
-                {name}
-              </MenuItem>
-            ))}
-          </TextField>
-          <TextField
-            select
-            size="small"
-            label={t("Rover")}
-            value={rover}
-            onChange={(e) => setRover(e.target.value)}
-            sx={{ minWidth: 190 }}
-          >
-            <MenuItem value="">{t("All rovers")}</MenuItem>
-            {rovers.map((r) => (
-              <MenuItem key={r.id} value={r.id}>
-                {r.username}
-              </MenuItem>
-            ))}
-          </TextField>
-          {rows.length > 0 &&
-            formats
-              .filter(([key]) => key !== "txt" || flat)
-              .map(([key, name]) => (
-                <Button
-                  key={key}
-                  size="small"
-                  href={`/api/rovers/points/export?${query}&format=${key}`}
-                >
-                  {t(name)}
-                </Button>
-              ))}
-          {selected.length > 0 && (
-            <Button size="small" color="error" onClick={() => setConfirm(true)}>
-              {t("Delete selected ({0})", [selected.length])}
+            {rows.length > 0 && (
+              <Typography variant="body2" color="text.secondary">
+                {selected.length ? t("Download the selected:") : t("Download:")}
+              </Typography>
+            )}
+            {rows.length > 0 &&
+              formats
+                .filter(([key]) => !["txt", "dxf"].includes(key) || flat)
+                .map(([key, name]) => (
+                  <Button
+                    key={key}
+                    size="small"
+                    href={`/api/rovers/points/export?${file}&format=${key}`}
+                  >
+                    {t(name)}
+                  </Button>
+                ))}
+            <Box sx={{ flex: 1 }} />
+            {canEdit && <ObjectActions survey={survey} onChange={again} />}
+          </Stack>
+          <ResourceState resource={resource} />
+          <Notice value={action.notice} />
+          {data?.truncated && (
+            <Alert severity="info" sx={{ mb: 2 }}>
+              {t(
+                "The latest {0} of {1} points are shown. A file contains all of them.",
+                [number(rows.length), number(data.total)],
+              )}
+            </Alert>
+          )}
+          {canEdit && selected.length > 0 && (
+            <Picked
+              ids={selected}
+              survey={survey}
+              onDone={() => setPicked([])}
+              onChange={again}
+            >
+              <Button
+                size="small"
+                color="error"
+                onClick={() => setConfirm(true)}
+              >
+                {t("Delete selected ({0})", [selected.length])}
+              </Button>
+            </Picked>
+          )}
+          <Plan
+            key={names}
+            points={rows}
+            track={track.data?.items || []}
+            bases={data?.bases || []}
+            lines={(names && data?.lines ? data.lines : []).filter(
+              (line) => !hidden.includes(line.code),
+            )}
+            selected={selected}
+            onPick={
+              canEdit
+                ? (id) =>
+                    setPicked(
+                      selected.includes(id)
+                        ? selected.filter((x) => x !== id)
+                        : [...selected, id],
+                    )
+                : undefined
+            }
+          />
+          {rows.length > 0 && rovers.length > 0 && (
+            <Button
+              size="small"
+              aria-pressed={way}
+              onClick={() => setWay(!way)}
+              sx={{ mb: 2 }}
+            >
+              {way
+                ? t("Hide the track of the rover")
+                : t("Show the track of the rover")}
             </Button>
           )}
-        </Stack>
-        <ResourceState resource={resource} />
-        <Notice value={action.notice} />
-        {data?.truncated && (
-          <Alert severity="info" sx={{ mb: 2 }}>
-            {t(
-              "The latest {0} of {1} points are shown. A file contains all of them.",
-              [number(rows.length), number(data.total)],
-            )}
-          </Alert>
-        )}
-        <Plan
-          points={rows}
-          track={track.data?.items || []}
-          bases={track.data?.bases || []}
-        />
-        {canEdit && rows.length > 1 && (
-          <Button
-            size="small"
-            onClick={() => setPicked(all ? [] : rows.map((r) => r.id))}
-          >
-            {all ? t("Clear the selection") : t("Select all")}
-          </Button>
-        )}
-        <DataTable
-          rows={rows}
-          empty="No points yet. Turn recording on for a rover on the “Now” tab and stand still on a mark."
-          columns={[
-            ...(canEdit
-              ? [
-                  {
-                    key: "select",
-                    label: "Select",
-                    sx: { width: 48 },
-                    render: (r) => (
-                      <Checkbox
-                        size="small"
-                        checked={selected.includes(r.id)}
-                        slotProps={{
-                          input: { "aria-label": t("Select {0}", [r.name]) },
-                        }}
-                        onChange={(e) =>
-                          setPicked(
-                            e.target.checked
-                              ? [...selected, r.id]
-                              : selected.filter((x) => x !== r.id),
-                          )
-                        }
-                      />
-                    ),
-                  },
-                ]
-              : []),
-            { key: "name", label: "Point" },
-            {
-              key: "code",
-              label: "Code",
-              render: (r) => r.code || "—",
-            },
-            {
-              key: "x",
-              label: flat ? "X (north)" : "Latitude",
-              render: (r) => (flat ? metres(r.x) : r.lat.toFixed(8)),
-            },
-            {
-              key: "y",
-              label: flat ? "Y (east)" : "Longitude",
-              render: (r) => (flat ? metres(r.y) : r.lon.toFixed(8)),
-            },
-            { key: "h", label: "H (m)", render: (r) => metres(r.h) },
-            {
-              key: "spread",
-              label: "Spread in plan / height (readings)",
-              render: (r) =>
-                t("{0} / {1} mm ({2})", [
-                  number(Math.round(r.spread * 1000)),
-                  r.spread_h == null
-                    ? "—"
-                    : number(Math.round(r.spread_h * 1000)),
-                  number(r.readings),
-                ]),
-            },
-            {
-              key: "distance",
-              label: "To the base",
-              render: (r) => far(r.distance),
-            },
-            ...(rover ? [] : [{ key: "rover", label: "Rover" }]),
-            { key: "started", label: "Time", render: (r) => date(r.started) },
-          ]}
-          actions={
-            canEdit
-              ? (r) => (
-                  <Button size="small" onClick={() => setEdit(r)}>
-                    {t("Edit")}
-                  </Button>
-                )
-              : undefined
-          }
-        />
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-          {t(
-            "Points and tracks are kept in the caster's backups. The spread shows how well the readings agree, not how close they are to the true place. The height is above sea level by the model of the receiver, until it is tied to a known mark.",
+          {shown.length === 1 && every.length > 0 && (
+            <Lines
+              item={shown[0]}
+              points={every}
+              lines={data.lines || []}
+              hidden={hidden}
+              onHide={setHidden}
+              canEdit={canEdit}
+              onChange={again}
+            />
           )}
-        </Typography>
-      </Panel>
+          {canEdit && rows.length > 1 && (
+            <Button
+              size="small"
+              onClick={() => setPicked(all ? [] : rows.map((r) => r.id))}
+            >
+              {all ? t("Clear the selection") : t("Select all")}
+            </Button>
+          )}
+          <DataTable
+            rows={rows}
+            empty="No points yet. Turn recording on for a rover on the “Now” tab and stand still on a mark."
+            columns={[
+              ...(canEdit
+                ? [
+                    {
+                      key: "select",
+                      label: "Select",
+                      sx: { width: 48 },
+                      render: (r) => (
+                        <Checkbox
+                          size="small"
+                          checked={selected.includes(r.id)}
+                          slotProps={{
+                            input: { "aria-label": t("Select {0}", [r.name]) },
+                          }}
+                          onChange={(e) =>
+                            setPicked(
+                              e.target.checked
+                                ? [...selected, r.id]
+                                : selected.filter((x) => x !== r.id),
+                            )
+                          }
+                        />
+                      ),
+                    },
+                  ]
+                : []),
+              { key: "name", label: "Point" },
+              ...(shown.length > 1
+                ? [
+                    {
+                      key: "survey_id",
+                      label: "Object",
+                      render: (r) => {
+                        const own = shown.find((s) => s.id === r.survey_id);
+                        return own ? objectTitle(own) : "—";
+                      },
+                    },
+                  ]
+                : []),
+              {
+                key: "code",
+                label: "Line",
+                render: (r) => r.code || "—",
+              },
+              {
+                key: "x",
+                label: flat ? "X (north)" : "Latitude",
+                render: (r) => (flat ? metres(r.x) : r.lat.toFixed(8)),
+              },
+              {
+                key: "y",
+                label: flat ? "Y (east)" : "Longitude",
+                render: (r) => (flat ? metres(r.y) : r.lon.toFixed(8)),
+              },
+              { key: "h", label: "H (m)", render: (r) => metres(r.h) },
+              {
+                key: "spread",
+                label: "Spread in plan / height (readings)",
+                render: (r) =>
+                  t("{0} / {1} mm ({2})", [
+                    number(Math.round(r.spread * 1000)),
+                    r.spread_h == null
+                      ? "—"
+                      : number(Math.round(r.spread_h * 1000)),
+                    number(r.readings),
+                  ]),
+              },
+              {
+                key: "distance",
+                label: "To the base",
+                render: (r) => far(r.distance),
+              },
+              { key: "rover", label: "Rover" },
+              { key: "started", label: "Time", render: (r) => date(r.started) },
+            ]}
+            actions={
+              canEdit
+                ? (r) => (
+                    <>
+                      <Copy point={r} />
+                      <Button size="small" onClick={() => setEdit(r)}>
+                        {t("Edit")}
+                      </Button>
+                    </>
+                  )
+                : (r) => <Copy point={r} />
+            }
+          />
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+            {t(
+              "Points and tracks are kept in the caster's backups. The spread shows how well the readings agree, not how close they are to the true place. The height is above sea level by the model of the receiver, until it is tied to a known mark.",
+            )}
+          </Typography>
+        </Panel>
+      </Box>
       <Coordinates points={rows} onSaved={resource.refresh} />
       {edit && (
         <FormDialog
@@ -561,6 +594,28 @@ export function Points({ rovers = [] }) {
         />
       )}
     </Stack>
+  );
+}
+
+const place = (r) =>
+  r.x != null
+    ? [r.x, r.y, r.h].map((v) => v.toFixed(3)).join(" ")
+    : `${r.lat.toFixed(8)} ${r.lon.toFixed(8)} ${r.h.toFixed(3)}`;
+function Copy({ point: r }) {
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (!done) return;
+    const timer = setTimeout(() => setDone(false), 1500);
+    return () => clearTimeout(timer);
+  }, [done]);
+  return (
+    <Button
+      size="small"
+      aria-label={t("Copy the coordinates of {0}", [r.name])}
+      onClick={async () => setDone(await copyText(place(r)))}
+    >
+      {done ? t("Copied") : t("Copy")}
+    </Button>
   );
 }
 

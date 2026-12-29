@@ -2,7 +2,7 @@
 
 NTRIP caster and receiver management for Raspberry Pi and Linux, with an English/Russian React + Material UI web cabinet.
 
-**Current source version: 3.16.0** (rover points in backups and fixes after a review, see [changes](CHANGES.md); not yet checked on the device). Version 3.4.1 was upgraded and checked on the reference Raspberry Pi 4 on 2026-11-04, with the base station switched off. Settings preservation, web services and isolated authentication/upload checks passed; live corrections, restore/rollback and web-driven release installation still require hardware validation. See the [repair validation record](REPAIR_TEST_PLAN.md), [implementation progress](IMPLEMENTATION.md), [product review](PRODUCT_REVIEW.md) and [3.3.0 local validation](validation/audit/REPORT.md).
+**Current source version: 3.17.0** (points sorted by objects, DXF, a field crew in Telegram, see [changes](CHANGES.md); not yet checked on the device). Version 3.4.1 was upgraded and checked on the reference Raspberry Pi 4 on 2026-11-04, with the base station switched off. Settings preservation, web services and isolated authentication/upload checks passed; live corrections, restore/rollback and web-driven release installation still require hardware validation. See the [repair validation record](REPAIR_TEST_PLAN.md), [implementation progress](IMPLEMENTATION.md), [product review](PRODUCT_REVIEW.md) and [3.3.0 local validation](validation/audit/REPORT.md).
 
 ![GNSS Caster overview with sample data](validation/ui/overview-desktop.png)
 
@@ -11,7 +11,7 @@ NTRIP caster and receiver management for Raspberry Pi and Linux, with an English
 - RTCM3 corrections over NTRIP, mountpoints, rover credentials and connection limits.
 - Bluetooth/BLE and serial receiver configuration, status, console and command history.
 - Base coordinates, site points, receiver configuration versions and RTCM presets.
-- Rovers now (solution, satellites, age of corrections, distance to the base) and points a rover stood on: averaging, pole height, names and codes, a plan, local plane coordinates (221 regional MSK zones, SK-42, UTM or an own zone) tied to one or several known marks, export to CSV, TXT, KML and GeoJSON. The field app has to send NMEA GGA to the caster.
+- Rovers now (solution, satellites, age of corrections, distance to the base) and points a rover stood on: averaging, pole height, objects that begin by distance, by a button or from Telegram, named lines with lengths and areas, a plan with zoom, local plane coordinates (221 regional MSK zones, SK-42, UTM or an own zone) tied to one or several known marks, export to CSV, TXT, DXF, KML and GeoJSON. The field app has to send NMEA GGA to the caster.
 - Separate overview and diagnostics pages, and an event journal with plain descriptions, advice, joined repeats, search over all records, a live feed and forwarding to a syslog server (UDP, TCP, TLS).
 - Backup creation, file upload, verification, download and explicitly confirmed data restore, including encrypted archives; web restoration keeps the installed application code and checks schema/version compatibility before stopping the service. See [backup inspection and recovery](BACKUPS.md).
 - Encrypted copies in S3, SFTP or WebDAV storage, and Let's Encrypt certificates requested from the cabinet, also for a cabinet that is not reachable from the Internet (DNS check).
@@ -79,7 +79,7 @@ The Telegram bot has an independent setting: **System settings → Notifications
 
 ## Telegram bot
 
-Send `/start` to the bot from the administrator chat. One message shows the readiness, stations, rovers, warnings and changes in place; buttons open the rovers (recording of points, pole height), the server, the choice of messages and quiet hours. Urgent messages come during the quiet hours too. In a group any member may look, but only administrators of the group may change anything. Points, coordinates and files (TXT, CSV, KML) are hidden until **System settings → Notifications → Points and coordinates in the bot** is on: they pass through the servers of Telegram.
+Send `/start` to the bot from the administrator chat. One message shows the readiness, stations, rovers, warnings and changes in place; buttons open the rovers (recording of points, pole height), the server, the choice of messages and quiet hours. Urgent messages come during the quiet hours too. In a group any member may look, but only administrators of the group may change anything. With **Field crew in the notification chat** on, everyone in that chat may also begin objects (the big **New object** button at the bottom of the chat, then a name; or `/new House 12`), name points and lines and download files. Points, coordinates and files (TXT, DXF, CSV, KML) are hidden until **System settings → Notifications → Points and coordinates in the bot** is on: they pass through the servers of Telegram.
 
 The caster also watches its own power (Raspberry Pi) and Wi-Fi and warns in Telegram, on the overview page and in the journal.
 
