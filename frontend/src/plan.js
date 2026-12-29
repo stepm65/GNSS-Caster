@@ -196,7 +196,10 @@ export function tiles(frame, size, link, deepest = 19, proxy = false) {
         z,
         x: ((x % n) + n) % n,
         y,
-        bbox: [west, north - step, west + step, north].join(","),
+        // Millimetres: the same square always has the same address.
+        bbox: [west, north - step, west + step, north]
+          .map((v) => v.toFixed(3))
+          .join(","),
       };
       const src = proxy
         ? proxy +

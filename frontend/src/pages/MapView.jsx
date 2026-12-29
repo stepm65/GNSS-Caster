@@ -38,6 +38,7 @@ export function MapView({
   borders = NONE, // of Rosreestr: {id, kind, number, rings of [x, y, lat, lon]}
   openedBorder,
   onBorder,
+  onBroken, // a square of a map did not come
   overlays = NONE, // [{key, opacity}] of Rosreestr layers, stacked on top
   base, // {link, credit, href, opacity}
   pad = NONE,
@@ -192,6 +193,13 @@ export function MapView({
   };
   const tone = (line) =>
     line.draft ? tones.draft : line.closed ? tones.closed : tones.open;
+  const shownTile = (event) => {
+    event.target.style.visibility = "visible";
+  };
+  const brokenTile = (event) => {
+    event.target.style.visibility = "hidden";
+    onBroken?.();
+  };
   const pictures =
     paper && drawing
       ? tiles(
@@ -236,6 +244,8 @@ export function MapView({
             <img
               key={i.key}
               src={i.src}
+              onLoad={shownTile}
+              onError={brokenTile}
               alt=""
               draggable={false}
               // The rules of OpenStreetMap ask to say which site shows the map.
@@ -262,6 +272,8 @@ export function MapView({
             <img
               key={i.key}
               src={i.src}
+              onLoad={shownTile}
+              onError={brokenTile}
               alt=""
               draggable={false}
               style={{

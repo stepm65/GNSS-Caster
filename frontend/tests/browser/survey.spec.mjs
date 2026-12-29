@@ -317,6 +317,32 @@ test("Rosreestr layers are set up and proxied through the caster", async ({
   expect(direct).toEqual([]);
 });
 
+test("a refusal of the map server is told in words", async ({ page }) => {
+  const layers = [{ key: "parcels", name: "Parcels", id: "36048" }];
+  let failed = false;
+  await page.route("**/api/rovers/map/tile?*", (route) => {
+    failed = true;
+    return route.fulfill({ status: 502, body: "x" });
+  });
+  await page.route("**/api/rovers/map/nspd", (route) =>
+    route.fulfill({
+      json: {
+        referer: "https://nspd.gov.ru/map",
+        layers,
+        problem: failed ? "The map server refused: 403" : "",
+      },
+    }),
+  );
+  await open(page);
+  await page.getByRole("button", { name: "Layers" }).click();
+  await page.getByRole("switch", { name: "Parcels" }).click();
+  await expect(page.getByText("The map server refused: 403")).toBeVisible();
+  // No torn pictures over the plan.
+  const tiles = page.locator('img[src*="map/tile"]');
+  await expect(tiles.first()).toBeHidden();
+  await axe(page);
+});
+
 test("picked points go to a line, another object or a file", async ({
   page,
 }) => {

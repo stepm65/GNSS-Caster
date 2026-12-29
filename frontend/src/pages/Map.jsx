@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useMemo, useState } from "react";
+import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   Box,
@@ -211,7 +211,7 @@ export default function SurveyMap() {
     ),
     live = useResource(view.rovers ? "/api/rovers/live" : null, 3000),
     own = useResource("/api/rovers/map", 0),
-    mapNspd = useResource("/api/rovers/map/nspd", 0),
+    mapNspd = useResource("/api/rovers/map/nspd", 30000),
     plans = useResource("/api/rovers/cadastre", 0);
 
   const every = data?.items || [],
@@ -487,6 +487,7 @@ export default function SurveyMap() {
     .filter((l) => l.drawn && !lines.includes(l))
     .forEach((l) => file.append("hide", `${l.survey_id}:${l.drawn}`));
 
+  const asked = useRef(0);
   const overlays = mapNspd.data?.referer
     ? (mapNspd.data.layers || [])
         .filter((l) => view.nspd?.[l.key])
@@ -684,6 +685,12 @@ export default function SurveyMap() {
         }
         base={base}
         overlays={overlays}
+        onBroken={() => {
+          // Many squares fail at once; one question about the reason is enough.
+          if (!overlays.length || Date.now() - asked.current < 10000) return;
+          asked.current = Date.now();
+          mapNspd.refresh();
+        }}
         crosshair={tool !== "pick"}
         // The bar of a tool opens above the strip and must not cover points.
         pad={
@@ -1783,6 +1790,11 @@ function LayersPanel({
           <Typography variant="body2" sx={{ fontWeight: 650, mb: 0.5 }}>
             {t("Rosreestr (NSPD)")}
           </Typography>
+          {overlayOn && nspd.problem && (
+            <Alert severity="warning" sx={{ mb: 1 }}>
+              {serverMessage(nspd.problem)}
+            </Alert>
+          )}
           {nspd?.referer &&
             (nspd.layers || []).map((l) => (
               <Stack

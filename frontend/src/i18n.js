@@ -98,6 +98,7 @@ export function serverMessage(message) {
     ],
     [/^Deleted backups: (\d+)$/, "Deleted backups: {0}"],
     [/^Deleted points: (\d+)$/, "Deleted points: {0}"],
+    [/^The map server refused: (\d+)$/, "The map server refused: {0}"],
     [
       /^No more than (\d+) marks are possible$/,
       "No more than {0} marks are possible",

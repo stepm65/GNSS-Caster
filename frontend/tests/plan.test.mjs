@@ -163,6 +163,10 @@ test("tiles of a map lie under the place they show", () => {
   };
   assert.ok(Math.abs(here.x - west) < 500 && Math.abs(here.y - north) < 500);
   assert.ok(Math.abs(east - west - (north - south)) < 1e-6);
+  // The caster takes only such numbers, see api_map_tile.
+  for (const k of [0.01, 0.7, 7, 60])
+    for (const i of tiles({ ...frame, k }, size, null, 19, "/t?"))
+      assert.match(i.src, /^\/t\?bbox=-?\d+\.\d{3}(,-?\d+\.\d{3}){3}$/);
   assert.deepEqual(tiles({ ...frame, k: 900 }, size, "https://m/{z}"), []);
   assert.deepEqual(tiles(frame, size, ""), []);
 });
