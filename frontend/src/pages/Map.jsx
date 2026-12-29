@@ -51,6 +51,7 @@ import {
 } from "../components";
 import { Coordinates, far, metres, place, solutions } from "./Field";
 import { MapView } from "./MapView";
+import { KindSelect, kindName, useKinds } from "./Kinds";
 import {
   Lines,
   MoveForm,
@@ -158,6 +159,7 @@ export default function SurveyMap() {
   const [whole, turnWhole] = useWhole(),
     [view, setView] = useView(),
     survey = useSurvey(),
+    kinds = useKinds(),
     action = useAction();
   const [list, setList] = useState(null), // null: as the screen allows
     [sheet, setSheet] = useState(""), // layers or table
@@ -310,20 +312,42 @@ export default function SurveyMap() {
     setTool("line");
     setDraft(ids.length ? begin(ids) : null);
   };
-  const begin = (ids) => {
-    const survey_id = byId.get(ids[0]).survey_id,
-      taken = allLines
+  // "Line 3" or, when it is known what it is, "Fence" and then "Fence 2".
+  const freeName = (survey_id, kind) => {
+    const taken = allLines
         .filter((l) => l.survey_id === survey_id)
-        .map((l) => l.code);
+        .map((l) => l.code),
+      word = kindName(kinds.lines, kind),
+      name = (n) =>
+        word ? (n > 1 ? `${word} ${n}` : word) : t("Line {0}", [n]);
     let n = 1;
-    while (taken.includes(t("Line {0}", [n]))) n++;
+    while (taken.includes(name(n))) n++;
+    return name(n);
+  };
+  const begin = (ids) => {
+    const survey_id = byId.get(ids[0]).survey_id;
     return {
       survey_id,
       ids: ids.filter((id) => byId.get(id)?.survey_id === survey_id),
       closed: false,
-      name: t("Line {0}", [n]),
+      kind: "",
+      name: freeName(survey_id, ""),
     };
   };
+  const draftKind = (kind) =>
+    setDraft({
+      ...draft,
+      kind,
+      // A name typed by a person stays.
+      name:
+        draft.name === freeName(draft.survey_id, draft.kind)
+          ? freeName(draft.survey_id, kind)
+          : draft.name,
+      closed:
+        draft.closed ||
+        (draft.ids.length > 2 &&
+          !!kinds.lines.find((k) => k.key === kind)?.closed),
+    });
   const extend = (id) => {
     if (!draft?.ids.length) return setDraft({ ...begin([id]), ...draft?.old });
     if (byId.get(id).survey_id !== draft.survey_id)
@@ -338,12 +362,14 @@ export default function SurveyMap() {
   };
   const keep = async () => {
     if (!draft || draft.ids.length < 2 || action.busy) return;
-    const { survey_id, was, name, ids, closed } = draft,
+    const { survey_id, was, name, ids, closed, kind } = draft,
       path = linesPath(survey_id),
       apart = rulesOf(survey_id)?.apart || [];
     const body = {
       ids,
       closed,
+      // Not chosen: the name may tell it, "Fence 2".
+      ...(kind || was?.kind ? { kind: kind || "" } : {}),
       name: name.trim() || begin(ids).name,
       ...(was?.drawn ? { id: was.drawn } : was ? { instead: was.code } : {}),
     };
@@ -356,6 +382,7 @@ export default function SurveyMap() {
             name: was.code,
             ids: was.ids,
             closed: was.closed,
+            kind: was.kind,
           });
         await post(`${path}/${result.id}/delete`);
         if (was)
@@ -371,6 +398,7 @@ export default function SurveyMap() {
       survey_id: l.survey_id,
       ids: l.ids,
       closed: l.closed,
+      kind: l.kind,
       name: l.code || begin(l.ids).name,
       was: l,
     });
@@ -389,6 +417,7 @@ export default function SurveyMap() {
             name: l.code,
             ids: l.ids,
             closed: l.closed,
+            kind: l.kind,
           }),
       );
     else
@@ -398,7 +427,40 @@ export default function SurveyMap() {
       );
   };
 
+  const setLineKind = (l, kind) => {
+    const path = l.drawn
+        ? linesPath(l.survey_id)
+        : `/api/rovers/surveys/${l.survey_id}/update`,
+      body = (value) =>
+        l.drawn
+          ? {
+              id: l.drawn,
+              name: l.code,
+              ids: l.ids,
+              closed: l.closed,
+              kind: value,
+            }
+          : { kinds: { [l.code]: value } },
+      old = l.drawn ? l.kind : (rulesOf(l.survey_id)?.kinds?.[l.code] ?? null);
+    act(
+      () => post(path, body(kind)),
+      () => post(path, body(old)),
+    );
+  };
+
   // -- points --------------------------------------------------------------
+  const setPointKind = (ids, kind) => {
+    const path = "/api/rovers/points/kind",
+      old = Map.groupBy
+        ? [...Map.groupBy(ids, (id) => byId.get(id)?.kind || "")]
+        : ids.map((id) => [byId.get(id)?.kind || "", [id]]);
+    act(
+      () => post(path, { ids, kind }),
+      async () => {
+        for (const [was, own] of old) await post(path, { ids: own, kind: was });
+      },
+    );
+  };
   const moveTo = async (ids, { survey_id, name }) => {
     const from = byId.get(ids[0])?.survey_id,
       whole_ = every.filter((p) => p.survey_id === from).length <= ids.length,
@@ -670,6 +732,7 @@ export default function SurveyMap() {
           draft || (gauge.length ? { ids: corners, closed: closedGauge } : null)
         }
         picked={chosen}
+        kinds={kinds}
         opened={opened?.point}
         names={view.names}
         sides={view.sides}
@@ -900,6 +963,8 @@ export default function SurveyMap() {
               border={nearest(card, parcels)}
               flat={flat}
               canEdit={canEdit}
+              kinds={kinds.points}
+              onKind={(kind) => setPointKind([card.id], kind)}
               onClose={() => setOpened(null)}
               onEdit={() => setForm("point")}
               onMove={() => setForm("move")}
@@ -928,6 +993,22 @@ export default function SurveyMap() {
                   {t("along the slope {0} m", [metres(line.length, 2)])}
                 </Typography>
               </Typography>
+              {canEdit ? (
+                <KindSelect
+                  fullWidth
+                  list={kinds.lines}
+                  value={line.kind}
+                  empty="Not chosen"
+                  label={t("What it is")}
+                  disabled={action.busy}
+                  onChange={(kind) => setLineKind(line, kind)}
+                  sx={{ mb: 1.5 }}
+                />
+              ) : (
+                <Typography variant="body2" sx={{ mb: 1.5 }}>
+                  {kindName(kinds.lines, line.kind)}
+                </Typography>
+              )}
               {canEdit && (
                 <Stack direction="row" spacing={1}>
                   <Button
@@ -970,6 +1051,14 @@ export default function SurveyMap() {
               spacing={1}
               alignItems="center"
             >
+              <KindSelect
+                list={kinds.lines}
+                value={draft.kind}
+                empty="Not chosen"
+                label={t("What it is")}
+                onChange={draftKind}
+                sx={{ width: { xs: 150, md: 170 } }}
+              />
               <TextField
                 size="small"
                 label={t("Name of the line")}
@@ -1048,6 +1137,21 @@ export default function SurveyMap() {
             onLine={() => start(chosen)}
             onMove={() => setForm("move")}
           >
+            <KindSelect
+              list={kinds.points}
+              value={
+                chosen.every(
+                  (id) => byId.get(id).kind === byId.get(chosen[0]).kind,
+                )
+                  ? byId.get(chosen[0])?.kind
+                  : ""
+              }
+              empty="Just a point"
+              label={t("What it is")}
+              disabled={action.busy || !chosen.length}
+              onChange={(kind) => setPointKind(chosen, kind)}
+              sx={{ width: 190 }}
+            />
             <Button
               size="small"
               color="error"
@@ -1142,6 +1246,7 @@ export default function SurveyMap() {
                 points={every}
                 lines={allLines}
                 hidden={hidden}
+                kinds={kinds.lines}
                 onHide={setHidden}
                 canEdit={canEdit}
                 onChange={again}
@@ -1149,6 +1254,7 @@ export default function SurveyMap() {
             )}
             <PointTable
               points={points}
+              kinds={kinds.points}
               shown={shown}
               flat={flat}
               canEdit={canEdit}
@@ -1187,7 +1293,7 @@ export default function SurveyMap() {
             <MenuItem
               key={key}
               component="a"
-              href={`/api/rovers/points/export?${file}&format=${key}`}
+              href={`/api/rovers/points/export?${file}&format=${key}&lang=${getLocale().slice(0, 2)}`}
               onClick={() => setAnchor(null)}
             >
               {t(name)}
@@ -1392,6 +1498,8 @@ function PointCard({
   border,
   flat,
   canEdit,
+  kinds,
+  onKind,
   onClose,
   onEdit,
   onMove,
@@ -1416,7 +1524,9 @@ function PointCard({
     <>
       <CardTitle onClose={onClose}>{t("Point {0}", [p.name])}</CardTitle>
       <Typography variant="body2" color="text.secondary">
-        {[p.code, p.rover, date(p.started)].filter(Boolean).join(" · ")}
+        {[kindName(kinds, p.kind), p.code, p.rover, date(p.started)]
+          .filter(Boolean)
+          .join(" · ")}
       </Typography>
       <Box
         className="gnss-mono"
@@ -1465,6 +1575,17 @@ function PointCard({
             </Box>
           )}
         </Typography>
+      )}
+      {canEdit && (
+        <KindSelect
+          fullWidth
+          list={kinds}
+          value={p.kind}
+          empty="Just a point"
+          label={t("What it is")}
+          onChange={onKind}
+          sx={{ mt: 0.5, mb: 1.25 }}
+        />
       )}
       <Button
         fullWidth
@@ -1857,6 +1978,7 @@ function LayersPanel({
 
 function PointTable({
   points,
+  kinds,
   shown,
   flat,
   canEdit,
@@ -1917,6 +2039,11 @@ function PointTable({
                 },
               ]
             : []),
+          {
+            key: "kind",
+            label: "What it is",
+            render: (r) => kindName(kinds, r.kind) || "—",
+          },
           { key: "code", label: "Line", render: (r) => r.code || "—" },
           {
             key: "x",

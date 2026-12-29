@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 export const now = Math.floor(Date.now() / 1000);
 export const station = {
   id: 1,
@@ -303,7 +304,7 @@ export function fixture(pathname) {
       system: {
         hostname: "caster.local",
         platform: "Linux",
-        version: "3.18.2",
+        version: "3.19.0",
       },
       resources: {
         cpu_percent: 12.8,
@@ -512,6 +513,9 @@ export function fixture(pathname) {
         },
       ],
     },
+    "/api/rovers/kinds": JSON.parse(
+      readFileSync(new URL("./kinds.json", import.meta.url)),
+    ),
     "/api/rovers/surveys": {
       items: [
         {
@@ -548,6 +552,7 @@ export function fixture(pathname) {
       lines: [
         {
           code: "corner",
+          kind: "",
           survey_id: 2,
           closed: false,
           ids: [1, 2],
@@ -556,6 +561,7 @@ export function fixture(pathname) {
         },
         {
           code: "House",
+          kind: "building",
           survey_id: 2,
           drawn: 1,
           closed: true,

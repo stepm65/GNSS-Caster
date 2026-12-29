@@ -6,6 +6,7 @@ import Remove from "@mui/icons-material/Remove";
 import FitScreen from "@mui/icons-material/FitScreen";
 import { getLocale, t } from "../i18n";
 import { Tile, useSquaresLeft } from "./Tile";
+import { Sign } from "./Kinds";
 import { onto, pan, plan, tiles, zoom } from "../plan";
 
 const metres = (value, digits) =>
@@ -39,6 +40,7 @@ export function MapView({
   bases = NONE,
   rovers = NONE,
   draft, // {ids, closed, tone}: a line under the hands
+  kinds, // {lines, points}: looks of known things
   picked = NONE,
   opened,
   names = true,
@@ -204,8 +206,16 @@ export function MapView({
     strokeLinejoin: "round",
     pointerEvents: "none",
   };
+  const lineKind = (line) => kinds?.lines.find((k) => k.key === line.kind),
+    pointKind = (p) => kinds?.points.find((k) => k.key === p.kind);
   const tone = (line) =>
-    line.draft ? tones.draft : line.closed ? tones.closed : tones.open;
+    line.draft
+      ? tones.draft
+      : lineKind(line)
+        ? lineKind(line).tone[light ? 0 : 1]
+        : line.closed
+          ? tones.closed
+          : tones.open;
   const pictures =
     paper && drawing
       ? tiles(
@@ -378,18 +388,36 @@ export function MapView({
                 line={line}
                 tone={tone(line)}
                 width={line.draft ? 3.2 : 2.4}
+                dash={!line.draft && lineKind(line)?.dash ? "9 5" : undefined}
                 onClick={
                   onLine && !line.draft
                     ? tap(() => onLine(lines[i]))
                     : undefined
                 }
               />
+              {!line.draft &&
+                lineKind(line)?.letter &&
+                line.sides.map((side, at) => (
+                  <text
+                    key={`letter ${at}`}
+                    x={side.x}
+                    y={side.y + 5}
+                    {...text}
+                    fill={tone(line)}
+                    strokeWidth="6"
+                    textAnchor="middle"
+                    fontSize="14"
+                    fontWeight="700"
+                  >
+                    {lineKind(line).letter}
+                  </text>
+                ))}
               {sides &&
                 line.sides.map((side, at) => (
                   <text
                     key={at}
-                    x={side.x + 6}
-                    y={side.y - 6}
+                    x={side.x + (lineKind(line)?.letter ? 12 : 6)}
+                    y={side.y - (lineKind(line)?.letter ? 10 : 6)}
                     {...text}
                     fontSize="12"
                     fontWeight="600"
@@ -428,6 +456,7 @@ export function MapView({
             .filter((p) => p.inside)
             .map((p) => {
               const inDraft = draft?.ids.includes(p.id),
+                sign = !inDraft && pointKind(p),
                 act = tap(() => onPoint?.(p.id));
               return (
                 <g
@@ -461,14 +490,24 @@ export function MapView({
                       strokeWidth="2.4"
                     />
                   )}
-                  <circle
-                    cx={p.x}
-                    cy={p.y}
-                    r={inDraft ? 6.5 : 5}
-                    fill={inDraft ? tones.draft : "#ffb74d"}
-                    stroke={light ? "#3b2500" : "#101216"}
-                    strokeWidth="1.3"
-                  />
+                  {sign ? (
+                    <Sign
+                      kind={sign}
+                      x={p.x}
+                      y={p.y}
+                      tone={sign.tone[light ? 0 : 1]}
+                      halo={halo}
+                    />
+                  ) : (
+                    <circle
+                      cx={p.x}
+                      cy={p.y}
+                      r={inDraft ? 6.5 : 5}
+                      fill={inDraft ? tones.draft : "#ffb74d"}
+                      stroke={light ? "#3b2500" : "#101216"}
+                      strokeWidth="1.3"
+                    />
+                  )}
                   {names && p.label && (
                     <text
                       x={p.x + 9}
@@ -600,7 +639,7 @@ function Loading({ left, bottom }) {
   );
 }
 
-function Shape({ line, tone, width, onClick }) {
+function Shape({ line, tone, width, dash, onClick }) {
   const Form = line.closed ? "polygon" : "polyline",
     style = onClick ? { cursor: "pointer" } : undefined;
   return (
@@ -611,6 +650,7 @@ function Shape({ line, tone, width, onClick }) {
         fillOpacity="0.13"
         stroke={tone}
         strokeWidth={width}
+        strokeDasharray={dash}
         strokeLinejoin="round"
         strokeLinecap="round"
         pointerEvents="none"

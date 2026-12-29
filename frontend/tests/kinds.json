@@ -1,0 +1,689 @@
+{
+  "lines": [
+    {
+      "key": "fence",
+      "en": "Fence",
+      "ru": "Забор",
+      "tone": [
+        "#9a3412",
+        "#fb923c"
+      ],
+      "dash": null,
+      "letter": "",
+      "closed": false
+    },
+    {
+      "key": "building",
+      "en": "Building",
+      "ru": "Здание",
+      "tone": [
+        "#111827",
+        "#f3f4f6"
+      ],
+      "dash": null,
+      "letter": "",
+      "closed": true
+    },
+    {
+      "key": "water",
+      "en": "Water pipe",
+      "ru": "Водопровод",
+      "tone": [
+        "#1d4ed8",
+        "#60a5fa"
+      ],
+      "dash": null,
+      "letter": "В",
+      "closed": false
+    },
+    {
+      "key": "sewer",
+      "en": "Sewer",
+      "ru": "Канализация",
+      "tone": [
+        "#78350f",
+        "#d6a77a"
+      ],
+      "dash": null,
+      "letter": "К",
+      "closed": false
+    },
+    {
+      "key": "storm",
+      "en": "Storm drain",
+      "ru": "Ливнёвка",
+      "tone": [
+        "#0e7490",
+        "#22d3ee"
+      ],
+      "dash": null,
+      "letter": "Кл",
+      "closed": false
+    },
+    {
+      "key": "gas",
+      "en": "Gas pipe",
+      "ru": "Газопровод",
+      "tone": [
+        "#a16207",
+        "#fde047"
+      ],
+      "dash": null,
+      "letter": "Г",
+      "closed": false
+    },
+    {
+      "key": "heat",
+      "en": "Heating pipe",
+      "ru": "Теплотрасса",
+      "tone": [
+        "#a21caf",
+        "#f0abfc"
+      ],
+      "dash": null,
+      "letter": "Т",
+      "closed": false
+    },
+    {
+      "key": "cable",
+      "en": "Power cable",
+      "ru": "Электрокабель",
+      "tone": [
+        "#b91c1c",
+        "#f87171"
+      ],
+      "dash": [
+        3,
+        1.5
+      ],
+      "letter": "Э",
+      "closed": false
+    },
+    {
+      "key": "comm",
+      "en": "Communication cable",
+      "ru": "Кабель связи",
+      "tone": [
+        "#15803d",
+        "#4ade80"
+      ],
+      "dash": [
+        3,
+        1.5
+      ],
+      "letter": "С",
+      "closed": false
+    },
+    {
+      "key": "overhead",
+      "en": "Overhead line",
+      "ru": "Воздушная ЛЭП",
+      "tone": [
+        "#be123c",
+        "#fda4af"
+      ],
+      "dash": null,
+      "letter": "",
+      "closed": false
+    },
+    {
+      "key": "road",
+      "en": "Road edge",
+      "ru": "Край дороги",
+      "tone": [
+        "#4b5563",
+        "#9ca3af"
+      ],
+      "dash": null,
+      "letter": "",
+      "closed": false
+    },
+    {
+      "key": "curb",
+      "en": "Kerb",
+      "ru": "Бордюр",
+      "tone": [
+        "#6b7280",
+        "#d1d5db"
+      ],
+      "dash": null,
+      "letter": "",
+      "closed": false
+    },
+    {
+      "key": "rail",
+      "en": "Railway",
+      "ru": "Железная дорога",
+      "tone": [
+        "#000000",
+        "#ffffff"
+      ],
+      "dash": null,
+      "letter": "",
+      "closed": false
+    },
+    {
+      "key": "pipe",
+      "en": "Pipe above ground",
+      "ru": "Наземная труба",
+      "tone": [
+        "#0369a1",
+        "#7dd3fc"
+      ],
+      "dash": null,
+      "letter": "",
+      "closed": false
+    },
+    {
+      "key": "slope",
+      "en": "Slope edge",
+      "ru": "Откос",
+      "tone": [
+        "#854d0e",
+        "#eab308"
+      ],
+      "dash": null,
+      "letter": "",
+      "closed": false
+    },
+    {
+      "key": "border",
+      "en": "Border of a surface",
+      "ru": "Граница покрытия",
+      "tone": [
+        "#3f6212",
+        "#a3e635"
+      ],
+      "dash": [
+        1,
+        1
+      ],
+      "letter": "",
+      "closed": false
+    }
+  ],
+  "points": [
+    {
+      "key": "well",
+      "en": "Well",
+      "ru": "Колодец",
+      "tone": [
+        "#111827",
+        "#f3f4f6"
+      ],
+      "sign": [
+        [
+          "circle",
+          0,
+          0,
+          1
+        ],
+        [
+          "line",
+          -0.71,
+          0.71,
+          0.71,
+          -0.71
+        ]
+      ],
+      "letter": ""
+    },
+    {
+      "key": "well_water",
+      "en": "Water well",
+      "ru": "Колодец водопровода",
+      "tone": [
+        "#1d4ed8",
+        "#60a5fa"
+      ],
+      "sign": [
+        [
+          "circle",
+          0,
+          0,
+          1
+        ],
+        [
+          "line",
+          -1,
+          0,
+          1,
+          0
+        ]
+      ],
+      "letter": ""
+    },
+    {
+      "key": "well_sewer",
+      "en": "Sewer well",
+      "ru": "Колодец канализации",
+      "tone": [
+        "#78350f",
+        "#d6a77a"
+      ],
+      "sign": [
+        [
+          "circle",
+          0,
+          0,
+          1
+        ]
+      ],
+      "letter": "К"
+    },
+    {
+      "key": "well_storm",
+      "en": "Storm drain well",
+      "ru": "Колодец ливнёвки",
+      "tone": [
+        "#0e7490",
+        "#22d3ee"
+      ],
+      "sign": [
+        [
+          "circle",
+          0,
+          0,
+          1
+        ]
+      ],
+      "letter": "Л"
+    },
+    {
+      "key": "well_gas",
+      "en": "Gas well",
+      "ru": "Колодец газопровода",
+      "tone": [
+        "#a16207",
+        "#fde047"
+      ],
+      "sign": [
+        [
+          "circle",
+          0,
+          0,
+          1
+        ]
+      ],
+      "letter": "Г"
+    },
+    {
+      "key": "well_heat",
+      "en": "Heating well",
+      "ru": "Колодец теплотрассы",
+      "tone": [
+        "#a21caf",
+        "#f0abfc"
+      ],
+      "sign": [
+        [
+          "circle",
+          0,
+          0,
+          1
+        ]
+      ],
+      "letter": "Т"
+    },
+    {
+      "key": "well_comm",
+      "en": "Communication well",
+      "ru": "Колодец связи",
+      "tone": [
+        "#15803d",
+        "#4ade80"
+      ],
+      "sign": [
+        [
+          "circle",
+          0,
+          0,
+          1
+        ]
+      ],
+      "letter": "С"
+    },
+    {
+      "key": "hydrant",
+      "en": "Hydrant",
+      "ru": "Гидрант",
+      "tone": [
+        "#1d4ed8",
+        "#60a5fa"
+      ],
+      "sign": [
+        [
+          "dot",
+          0,
+          0,
+          0.4
+        ],
+        [
+          "line",
+          0,
+          0,
+          0,
+          2
+        ],
+        [
+          "line",
+          -0.6,
+          2,
+          0.6,
+          2
+        ]
+      ],
+      "letter": ""
+    },
+    {
+      "key": "pole",
+      "en": "Pole",
+      "ru": "Столб",
+      "tone": [
+        "#111827",
+        "#f3f4f6"
+      ],
+      "sign": [
+        [
+          "dot",
+          0,
+          0,
+          0.5
+        ]
+      ],
+      "letter": ""
+    },
+    {
+      "key": "pylon",
+      "en": "Pole of a power line",
+      "ru": "Опора ЛЭП",
+      "tone": [
+        "#be123c",
+        "#fda4af"
+      ],
+      "sign": [
+        [
+          "dot",
+          0,
+          0,
+          0.5
+        ],
+        [
+          "line",
+          -3,
+          0,
+          3,
+          0
+        ],
+        [
+          "line",
+          2.2,
+          0.5,
+          3,
+          0
+        ],
+        [
+          "line",
+          2.2,
+          -0.5,
+          3,
+          0
+        ],
+        [
+          "line",
+          -2.2,
+          0.5,
+          -3,
+          0
+        ],
+        [
+          "line",
+          -2.2,
+          -0.5,
+          -3,
+          0
+        ]
+      ],
+      "letter": ""
+    },
+    {
+      "key": "lamp",
+      "en": "Lamp",
+      "ru": "Фонарь",
+      "tone": [
+        "#111827",
+        "#f3f4f6"
+      ],
+      "sign": [
+        [
+          "dot",
+          0,
+          0,
+          0.5
+        ],
+        [
+          "line",
+          0,
+          0,
+          0,
+          3
+        ],
+        [
+          "line",
+          0,
+          3,
+          1.2,
+          3
+        ],
+        [
+          "dot",
+          1.2,
+          2.6,
+          0.4
+        ]
+      ],
+      "letter": ""
+    },
+    {
+      "key": "cabinet",
+      "en": "Cabinet",
+      "ru": "Шкаф",
+      "tone": [
+        "#b91c1c",
+        "#f87171"
+      ],
+      "sign": [
+        [
+          "line",
+          -1,
+          -0.7,
+          1,
+          -0.7
+        ],
+        [
+          "line",
+          1,
+          -0.7,
+          1,
+          0.7
+        ],
+        [
+          "line",
+          1,
+          0.7,
+          -1,
+          0.7
+        ],
+        [
+          "line",
+          -1,
+          0.7,
+          -1,
+          -0.7
+        ],
+        [
+          "line",
+          -1,
+          -0.7,
+          1,
+          0.7
+        ]
+      ],
+      "letter": ""
+    },
+    {
+      "key": "tree",
+      "en": "Tree",
+      "ru": "Дерево",
+      "tone": [
+        "#15803d",
+        "#4ade80"
+      ],
+      "sign": [
+        [
+          "circle",
+          0,
+          1.6,
+          0.9
+        ],
+        [
+          "line",
+          0,
+          0.7,
+          0,
+          0
+        ],
+        [
+          "line",
+          0,
+          0,
+          0.7,
+          0
+        ]
+      ],
+      "letter": ""
+    },
+    {
+      "key": "bush",
+      "en": "Bush",
+      "ru": "Куст",
+      "tone": [
+        "#15803d",
+        "#4ade80"
+      ],
+      "sign": [
+        [
+          "circle",
+          0,
+          0,
+          0.4
+        ],
+        [
+          "dot",
+          0,
+          0.9,
+          0.2
+        ],
+        [
+          "dot",
+          -0.8,
+          -0.5,
+          0.2
+        ],
+        [
+          "dot",
+          0.8,
+          -0.5,
+          0.2
+        ]
+      ],
+      "letter": ""
+    },
+    {
+      "key": "sign",
+      "en": "Road sign",
+      "ru": "Дорожный знак",
+      "tone": [
+        "#b91c1c",
+        "#f87171"
+      ],
+      "sign": [
+        [
+          "line",
+          0,
+          0,
+          0,
+          1.8
+        ],
+        [
+          "line",
+          -0.5,
+          1.8,
+          0.5,
+          1.8
+        ],
+        [
+          "line",
+          0.5,
+          1.8,
+          0.5,
+          3.5
+        ],
+        [
+          "line",
+          0.5,
+          3.5,
+          -0.5,
+          3.5
+        ],
+        [
+          "line",
+          -0.5,
+          3.5,
+          -0.5,
+          1.8
+        ]
+      ],
+      "letter": ""
+    },
+    {
+      "key": "mark",
+      "en": "Survey mark",
+      "ru": "Пункт, репер",
+      "tone": [
+        "#b91c1c",
+        "#f87171"
+      ],
+      "sign": [
+        [
+          "line",
+          -1,
+          -0.6,
+          1,
+          -0.6
+        ],
+        [
+          "line",
+          1,
+          -0.6,
+          0,
+          1.2
+        ],
+        [
+          "line",
+          0,
+          1.2,
+          -1,
+          -0.6
+        ],
+        [
+          "dot",
+          0,
+          0,
+          0.2
+        ]
+      ],
+      "letter": ""
+    }
+  ]
+}
