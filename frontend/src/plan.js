@@ -158,7 +158,7 @@ export const onto =
 const WORLD = 2 * Math.PI * 6378137; // EPSG:3857
 
 /** Pictures of a web map under the frame. A link has {z}{x}{y} or {bbox}. */
-export function tiles(frame, size, link, deepest = 19) {
+export function tiles(frame, size, link, deepest = 19, proxy = false) {
   // Closer than this one picture would be a grey blur.
   if (!link || frame.k > 200 || frame.k < 0.00002) return [];
   const boxed = link.includes("{bbox}"),
@@ -198,9 +198,14 @@ export function tiles(frame, size, link, deepest = 19) {
         y,
         bbox: [west, north - step, west + step, north].join(","),
       };
+      const src = proxy
+        ? boxed
+          ? `/api/rovers/map/tile?bbox=${values.bbox}`
+          : `/api/rovers/map/tile?z=${z}&x=${values.x}&y=${values.y}`
+        : link.replace(/\{(z|x|y|bbox)\}/g, (_, name) => values[name]);
       result.push({
         key: `${z}/${x}/${y}`,
-        src: link.replace(/\{(z|x|y|bbox)\}/g, (_, name) => values[name]),
+        src,
         left: size.w / 2 + (x - x0) * side,
         top,
         width: side,

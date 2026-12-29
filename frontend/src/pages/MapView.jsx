@@ -192,7 +192,9 @@ export function MapView({
   const tone = (line) =>
     line.draft ? tones.draft : line.closed ? tones.closed : tones.open;
   const pictures =
-    paper && drawing ? tiles(drawing.frame, area, base.link) : [];
+    paper && drawing
+      ? tiles(drawing.frame, area, base.link, 19, base.proxy)
+      : [];
   const last = draft && drawing?.points.find((p) => p.id === draft.ids.at(-1));
   const button = (name, Icon, act) => (
     <IconButton key={name} aria-label={name} title={name} onClick={act}>

@@ -6,6 +6,9 @@ import {
   ButtonBase,
   Checkbox,
   Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Drawer,
   IconButton,
   Menu,
@@ -489,6 +492,8 @@ export default function SurveyMap() {
         ? {
             link: own.data.url,
             credit: own.data.credit,
+            proxy: !!own.data.referer,
+            href: own.data.referer ? "https://nspd.gov.ru/map" : undefined,
             opacity: view.opacity,
           }
         : null;
@@ -1230,26 +1235,11 @@ export default function SurveyMap() {
         />
       )}
       {form === "link" && (
-        <FormDialog
-          title={t("Map by a link")}
-          schema={[
-            {
-              key: "url",
-              label: "Link",
-              maxLength: 1000,
-              wide: true,
-              help: "Tiles: https://…/{z}/{x}/{y}.png. WMS: a GetMap link with BBOX={bbox}, CRS=EPSG:3857, WIDTH=256 and HEIGHT=256. Take only maps whose rules allow it.",
-            },
-            {
-              key: "credit",
-              label: "Whose map it is",
-              maxLength: 120,
-              help: "Shown in the corner of the map.",
-            },
-          ]}
+        <MapLinkForm
           initial={{
             url: own.data?.url || "",
             credit: own.data?.credit || "",
+            referer: own.data?.referer || "",
           }}
           onClose={() => setForm("")}
           onSubmit={async (value) => {
@@ -1489,6 +1479,82 @@ function PointCard({
   );
 }
 
+const NSPD = {
+  url: "https://nspd.gov.ru/api/aeggis/v3/36048/wms?REQUEST=GetMap&SERVICE=WMS&VERSION=1.3.0&FORMAT=image/png&STYLES=&TRANSPARENT=true&LAYERS=36048&WIDTH=256&HEIGHT=256&CRS=EPSG:3857&BBOX={bbox}",
+  credit: "Росреестр (НСПД)",
+  referer: "https://nspd.gov.ru/map",
+};
+
+/** The owner sets a map under the plan: tiles or WMS, direct or through the caster. */
+function MapLinkForm({ initial, onClose, onSubmit }) {
+  const [value, setValue] = useState(initial);
+  const action = useAction();
+  const field = (key, label, help, props = {}) => (
+    <TextField
+      fullWidth
+      size="small"
+      label={t(label)}
+      value={value[key]}
+      helperText={t(help)}
+      onChange={(e) => setValue({ ...value, [key]: e.target.value })}
+      sx={{ mb: 2 }}
+      {...props}
+    />
+  );
+  return (
+    <Dialog
+      open
+      onClose={() => !action.busy && onClose()}
+      maxWidth="md"
+      fullWidth
+    >
+      <DialogTitle>{t("Map by a link")}</DialogTitle>
+      <DialogContent dividers>
+        <Notice value={action.notice} />
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          {t(
+            "A background under the plan. Tiles: https://…/{z}/{x}/{y}.png. WMS: a GetMap link with BBOX={bbox}, CRS=EPSG:3857, WIDTH=256 and HEIGHT=256. If the map answers only its own site (the Rosreestr portal), fill in the referer and the caster will fetch the tiles itself.",
+          )}
+        </Typography>
+        <Button
+          size="small"
+          variant="outlined"
+          sx={{ mb: 2 }}
+          onClick={() => setValue(NSPD)}
+        >
+          {t("Fill in for Rosreestr (NSPD)")}
+        </Button>
+        {field("url", "Link", "Leave empty to switch the map off.", {
+          multiline: true,
+          minRows: 2,
+          slotProps: { htmlInput: { maxLength: 1000 } },
+        })}
+        {field(
+          "referer",
+          "Referer",
+          "For the Rosreestr portal: https://nspd.gov.ru/map. Leave empty for ordinary maps. The caster needs the Mintsifry certificates for it.",
+          { slotProps: { htmlInput: { maxLength: 300 } } },
+        )}
+        {field("credit", "Whose map it is", "Shown in the corner of the map.", {
+          slotProps: { htmlInput: { maxLength: 120 } },
+        })}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose} disabled={action.busy}>
+          {t("Cancel")}
+        </Button>
+        <Button
+          variant="contained"
+          disabled={action.busy}
+          onClick={() => action.run(() => onSubmit(value), onClose)}
+        >
+          {t("Save changes")}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
 const switches = [
   ["lines", "Lines and areas"],
   ["sides", "Lengths of sides"],
@@ -1550,7 +1616,9 @@ function LayersPanel({
           </Stack>
           <Typography variant="caption" color="text.secondary" component="p">
             {t(
-              "The map comes from the Internet: its server sees the place you look at and the address of the cabinet. It is a background, not a source of coordinates.",
+              own?.referer && view.base === "link"
+                ? "The map goes through the caster: the map server sees the address of the caster, not of the browser. It is a background, not a source of coordinates."
+                : "The map comes from the Internet: its server sees the place you look at and the address of the cabinet. It is a background, not a source of coordinates.",
             )}
           </Typography>
         </>

@@ -1779,5 +1779,12 @@
   "Too many plans: delete those that are not needed": "Слишком много файлов: удалите ненужные",
   "Too many boundaries in one file": "В файле слишком много границ",
   "{0} loaded boundaries of Rosreestr": "{0}: загружены границы Росреестра",
-  "{0} deleted boundaries of Rosreestr": "{0}: удалены границы Росреестра"
+  "{0} deleted boundaries of Rosreestr": "{0}: удалены границы Росреестра",
+  "A background under the plan. Tiles: https://…/{z}/{x}/{y}.png. WMS: a GetMap link with BBOX={bbox}, CRS=EPSG:3857, WIDTH=256 and HEIGHT=256. If the map answers only its own site (the Rosreestr portal), fill in the referer and the caster will fetch the tiles itself.": "Фон под планом. Плитки: https://…/{z}/{x}/{y}.png. WMS: ссылка GetMap с BBOX={bbox}, CRS=EPSG:3857, WIDTH=256 и HEIGHT=256. Если карта отвечает только своему сайту (портал Росреестра), укажите реферер — кастер будет брать плитки сам.",
+  "Fill in for Rosreestr (NSPD)": "Заполнить для Росреестра (НСПД)",
+  "The map goes through the caster: the map server sees the address of the caster, not of the browser. It is a background, not a source of coordinates.": "Карта идёт через кастер: её сервер видит адрес кастера, а не браузера. Это фон, а не источник координат.",
+  "Referer": "Реферер",
+  "Leave empty to switch the map off.": "Оставьте пустым, чтобы выключить карту.",
+  "For the Rosreestr portal: https://nspd.gov.ru/map. Leave empty for ordinary maps. The caster needs the Mintsifry certificates for it.": "Для портала Росреестра: https://nspd.gov.ru/map. Для обычных карт оставьте пустым. Кастеру для этого нужны сертификаты Минцифры.",
+  "The referer must be an https:// address": "Реферер должен быть адресом https://"
 }
