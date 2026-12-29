@@ -1786,5 +1786,14 @@
   "Referer": "Реферер",
   "Leave empty to switch the map off.": "Оставьте пустым, чтобы выключить карту.",
   "For the Rosreestr portal: https://nspd.gov.ru/map. Leave empty for ordinary maps. The caster needs the Mintsifry certificates for it.": "Для портала Росреестра: https://nspd.gov.ru/map. Для обычных карт оставьте пустым. Кастеру для этого нужны сертификаты Минцифры.",
-  "The referer must be an https:// address": "Реферер должен быть адресом https://"
+  "The referer must be an https:// address": "Реферер должен быть адресом https://",
+  "Rosreestr (NSPD)": "Росреестр (НСПД)",
+  "Rosreestr (NSPD) layers": "Слои Росреестра (НСПД)",
+  "Set up Rosreestr (NSPD) layers": "Настроить слои Росреестра (НСПД)",
+  "Add Rosreestr (NSPD) layers": "Добавить слои Росреестра (НСПД)",
+  "The caster fetches these layers from the Rosreestr portal and lays them under the plan. It needs the Mintsifry certificates and a route to the portal from a Russian address. The numbers are the portal's own; change them if F12 on the portal shows other ones.": "Кастер сам берёт эти слои с портала Росреестра и кладёт под план. Нужны сертификаты Минцифры и маршрут к порталу с российского адреса. Номера слоёв — портала; поменяйте, если в F12 на портале стоят другие.",
+  "Default": "По умолчанию",
+  "Layer number": "Номер слоя",
+  "Add a layer": "Добавить слой",
+  "For a map that answers only its own site, put its address here. Leave empty for ordinary maps.": "Для карты, которая отвечает только своему сайту, впишите её адрес. Для обычных карт оставьте пустым."
 }

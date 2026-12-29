@@ -93,6 +93,7 @@ const VIEW = {
   track: false,
   bases: false,
   cadastre: true,
+  nspd: {},
   base: "none",
   opacity: 70,
 };
@@ -210,6 +211,7 @@ export default function SurveyMap() {
     ),
     live = useResource(view.rovers ? "/api/rovers/live" : null, 3000),
     own = useResource("/api/rovers/map", 0),
+    mapNspd = useResource("/api/rovers/map/nspd", 0),
     plans = useResource("/api/rovers/cadastre", 0);
 
   const every = data?.items || [],
@@ -485,6 +487,11 @@ export default function SurveyMap() {
     .filter((l) => l.drawn && !lines.includes(l))
     .forEach((l) => file.append("hide", `${l.survey_id}:${l.drawn}`));
 
+  const overlays = mapNspd.data?.referer
+    ? (mapNspd.data.layers || [])
+        .filter((l) => view.nspd?.[l.key])
+        .map((l) => ({ key: l.key, opacity: view.opacity }))
+    : NONE;
   const base =
     view.base === "osm"
       ? { ...OSM, opacity: view.opacity }
@@ -676,6 +683,7 @@ export default function SurveyMap() {
             : undefined
         }
         base={base}
+        overlays={overlays}
         crosshair={tool !== "pick"}
         // The bar of a tool opens above the strip and must not cover points.
         pad={
@@ -839,8 +847,10 @@ export default function SurveyMap() {
           onView={setView}
           own={own.data}
           isAdmin={isAdmin}
+          nspd={mapNspd.data}
           plans={plans.data?.plans}
           onLink={() => setForm("link")}
+          onNspd={() => setForm("nspd")}
           onCadastre={() => setForm("cadastre")}
           onClose={() => setSheet("")}
           sx={{
@@ -1250,6 +1260,16 @@ export default function SurveyMap() {
           }}
         />
       )}
+      {form === "nspd" && (
+        <NspdForm
+          data={mapNspd.data}
+          onClose={() => setForm("")}
+          onSubmit={async (value) => {
+            await post("/api/rovers/map/nspd", value);
+            mapNspd.refresh();
+          }}
+        />
+      )}
       {form === "cadastre" && (
         <CadastreForm
           data={plans.data}
@@ -1479,14 +1499,126 @@ function PointCard({
   );
 }
 
-const NSPD = {
-  url: "https://nspd.gov.ru/api/aeggis/v3/36048/wms?REQUEST=GetMap&SERVICE=WMS&VERSION=1.3.0&FORMAT=image/png&STYLES=&TRANSPARENT=true&LAYERS=36048&WIDTH=256&HEIGHT=256&CRS=EPSG:3857&BBOX={bbox}",
-  credit: "Росреестр (НСПД)",
-  referer:
-    "https://nspd.gov.ru/map?theme_id=1&is_copy_url=true&active_layers=&baseLayerId=",
-};
+const NSPD_REFERER =
+  "https://nspd.gov.ru/map?theme_id=1&is_copy_url=true&active_layers=&baseLayerId=";
+const NSPD_DEFAULT = [
+  { key: "parcels", name: "Земельные участки из ЕГРН", id: "36048" },
+  { key: "buildings", name: "Здания", id: "36049" },
+  { key: "quarters", name: "Кадастровое деление", id: "36070" },
+];
 
-/** The owner sets a map under the plan: tiles or WMS, direct or through the caster. */
+/** Rosreestr (NSPD) overlay layers: a shared referer and editable layer numbers. */
+function NspdForm({ data, onClose, onSubmit }) {
+  const action = useAction();
+  const [referer, setReferer] = useState(data?.referer || NSPD_REFERER);
+  const [layers, setLayers] = useState(
+    data?.layers?.length ? data.layers : NSPD_DEFAULT,
+  );
+  const setLayer = (i, patch) =>
+    setLayers(layers.map((l, n) => (n === i ? { ...l, ...patch } : l)));
+  return (
+    <Dialog
+      open
+      onClose={() => !action.busy && onClose()}
+      maxWidth="md"
+      fullWidth
+    >
+      <DialogTitle>{t("Rosreestr (NSPD) layers")}</DialogTitle>
+      <DialogContent dividers>
+        <Notice value={action.notice} />
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          {t(
+            "The caster fetches these layers from the Rosreestr portal and lays them under the plan. It needs the Mintsifry certificates and a route to the portal from a Russian address. The numbers are the portal's own; change them if F12 on the portal shows other ones.",
+          )}
+        </Typography>
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 2 }}>
+          <TextField
+            fullWidth
+            size="small"
+            label={t("Referer")}
+            value={referer}
+            onChange={(e) => setReferer(e.target.value)}
+            slotProps={{ htmlInput: { maxLength: 300 } }}
+          />
+          <Button size="small" onClick={() => setReferer(NSPD_REFERER)}>
+            {t("Default")}
+          </Button>
+        </Stack>
+        {layers.map((l, i) => (
+          <Stack key={i} direction="row" spacing={1} sx={{ mb: 1 }}>
+            <TextField
+              size="small"
+              label={t("Name")}
+              value={l.name}
+              onChange={(e) => setLayer(i, { name: e.target.value })}
+              sx={{ flex: 1 }}
+              slotProps={{ htmlInput: { maxLength: 60 } }}
+            />
+            <TextField
+              size="small"
+              label={t("Layer number")}
+              value={l.id}
+              onChange={(e) =>
+                setLayer(i, {
+                  id: e.target.value.replace(/\D/g, "").slice(0, 8),
+                })
+              }
+              sx={{ width: 150 }}
+            />
+            <IconButton
+              aria-label={t("Delete")}
+              onClick={() => setLayers(layers.filter((_, n) => n !== i))}
+            >
+              <Close fontSize="small" />
+            </IconButton>
+          </Stack>
+        ))}
+        {layers.length < 8 && (
+          <Button
+            size="small"
+            onClick={() =>
+              setLayers([
+                ...layers,
+                { key: "l" + Date.now().toString(36), name: "", id: "" },
+              ])
+            }
+          >
+            {t("Add a layer")}
+          </Button>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose} disabled={action.busy}>
+          {t("Cancel")}
+        </Button>
+        <Button
+          variant="contained"
+          disabled={action.busy}
+          onClick={() =>
+            action.run(
+              () =>
+                onSubmit({
+                  referer,
+                  layers: layers
+                    .filter((l) => l.id && l.name)
+                    .map((l, i) => ({
+                      key: /^[a-z0-9]+$/.test(l.key || "") ? l.key : "l" + i,
+                      name: l.name,
+                      id: l.id,
+                    })),
+                }),
+              onClose,
+            )
+          }
+        >
+          {t("Save changes")}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+/** The owner sets a base map under the plan: tiles or WMS, direct or through the caster. */
 function MapLinkForm({ initial, onClose, onSubmit }) {
   const [value, setValue] = useState(initial);
   const action = useAction();
@@ -1517,14 +1649,6 @@ function MapLinkForm({ initial, onClose, onSubmit }) {
             "A background under the plan. Tiles: https://…/{z}/{x}/{y}.png. WMS: a GetMap link with BBOX={bbox}, CRS=EPSG:3857, WIDTH=256 and HEIGHT=256. If the map answers only its own site (the Rosreestr portal), fill in the referer and the caster will fetch the tiles itself.",
           )}
         </Typography>
-        <Button
-          size="small"
-          variant="outlined"
-          sx={{ mb: 2 }}
-          onClick={() => setValue(NSPD)}
-        >
-          {t("Fill in for Rosreestr (NSPD)")}
-        </Button>
         {field("url", "Link", "Leave empty to switch the map off.", {
           multiline: true,
           minRows: 2,
@@ -1533,7 +1657,7 @@ function MapLinkForm({ initial, onClose, onSubmit }) {
         {field(
           "referer",
           "Referer",
-          "For the Rosreestr portal: https://nspd.gov.ru/map. Leave empty for ordinary maps. The caster needs the Mintsifry certificates for it.",
+          "For a map that answers only its own site, put its address here. Leave empty for ordinary maps.",
           { slotProps: { htmlInput: { maxLength: 300 } } },
         )}
         {field("credit", "Whose map it is", "Shown in the corner of the map.", {
@@ -1570,12 +1694,15 @@ function LayersPanel({
   onView,
   own,
   isAdmin,
+  nspd,
   plans,
   onLink,
+  onNspd,
   onCadastre,
   onClose,
   sx,
 }) {
+  const overlayOn = (nspd?.layers || []).some((l) => view.nspd?.[l.key]);
   return (
     <Paper
       variant="outlined"
@@ -1599,7 +1726,7 @@ function LayersPanel({
           <MenuItem value="link">{own.credit || t("Map by a link")}</MenuItem>
         )}
       </TextField>
-      {view.base !== "none" && (
+      {(view.base !== "none" || overlayOn) && (
         <>
           <Stack direction="row" spacing={2} alignItems="center" sx={{ mt: 1 }}>
             <Typography variant="body2">
@@ -1617,7 +1744,7 @@ function LayersPanel({
           </Stack>
           <Typography variant="caption" color="text.secondary" component="p">
             {t(
-              own?.referer && view.base === "link"
+              (own?.referer && view.base === "link") || overlayOn
                 ? "The map goes through the caster: the map server sees the address of the caster, not of the browser. It is a background, not a source of coordinates."
                 : "The map comes from the Internet: its server sees the place you look at and the address of the cabinet. It is a background, not a source of coordinates.",
             )}
@@ -1651,6 +1778,46 @@ function LayersPanel({
             : t("Add Rosreestr boundaries")}
         </Button>
       </Box>
+      {(nspd?.referer || isAdmin) && (
+        <Box sx={{ borderTop: 1, borderColor: "divider", mt: 1, pt: 1 }}>
+          <Typography variant="body2" sx={{ fontWeight: 650, mb: 0.5 }}>
+            {t("Rosreestr (NSPD)")}
+          </Typography>
+          {nspd?.referer &&
+            (nspd.layers || []).map((l) => (
+              <Stack
+                key={l.key}
+                component="label"
+                direction="row"
+                alignItems="center"
+                justifyContent="space-between"
+              >
+                <Typography variant="body2">{l.name || l.id}</Typography>
+                <Switch
+                  size="small"
+                  checked={!!view.nspd?.[l.key]}
+                  onChange={(e) =>
+                    onView({
+                      nspd: { ...view.nspd, [l.key]: e.target.checked },
+                    })
+                  }
+                />
+              </Stack>
+            ))}
+          {isAdmin && (
+            <Button
+              size="small"
+              variant="outlined"
+              onClick={onNspd}
+              sx={{ mt: 0.5 }}
+            >
+              {nspd?.referer
+                ? t("Set up Rosreestr (NSPD) layers")
+                : t("Add Rosreestr (NSPD) layers")}
+            </Button>
+          )}
+        </Box>
+      )}
       <Box sx={{ borderTop: 1, borderColor: "divider", mt: 1, pt: 1 }}>
         {switches.map(([key, name]) => (
           <Stack

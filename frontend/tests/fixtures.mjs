@@ -470,6 +470,7 @@ export function fixture(pathname) {
     ],
     "/api/rovers/cadastre": { plans: [], flat: true, system: "МСК-22, зона 2" },
     "/api/rovers/map": { url: "", credit: "", referer: "" },
+    "/api/rovers/map/nspd": { referer: "", layers: [] },
     "/api/rovers/live": {
       system: "МСК-22, зона 2",
       items: [

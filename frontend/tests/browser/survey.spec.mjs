@@ -263,13 +263,11 @@ test("a map goes under the plan only when it is asked for", async ({
   await expect.poll(() => page.locator("img").count()).toBeGreaterThan(3);
 });
 
-test("a Rosreestr map is proxied through the caster and set by a preset", async ({
+test("Rosreestr layers are set up and proxied through the caster", async ({
   page,
 }) => {
   const direct = [],
     proxied = [];
-  // A map that answers only its own site would be blocked for the browser;
-  // the caster fetches it, so the browser only ever talks to the caster.
   await page.route("https://nspd.gov.ru/**", (route) => {
     direct.push(route.request());
     return route.fulfill({ status: 403, body: "" });
@@ -284,34 +282,39 @@ test("a Rosreestr map is proxied through the caster and set by a preset", async 
       ),
     });
   });
-  const saved = [];
-  await page.route("**/api/rovers/map", (route) => {
+  let saved = null;
+  await page.route("**/api/rovers/map/nspd", (route) => {
     if (route.request().method() === "POST") {
-      saved.push(route.request().postDataJSON());
-      return route.fulfill({ json: saved.at(-1) });
+      saved = route.request().postDataJSON();
+      return route.fulfill({ json: saved });
     }
-    return route.fulfill({
-      json: saved.at(-1) || { url: "", credit: "", referer: "" },
-    });
+    return route.fulfill({ json: saved || { referer: "", layers: [] } });
   });
   await open(page);
   await page.getByRole("button", { name: "Layers" }).click();
-  await page.getByRole("button", { name: "Map by a link" }).click();
-  await page.getByRole("button", { name: /Fill in for Rosreestr/ }).click();
+  await page
+    .getByRole("button", { name: "Add Rosreestr (NSPD) layers" })
+    .click();
+  // The referer that the portal accepts is pre-filled.
   await expect(page.getByRole("textbox", { name: "Referer" })).toHaveValue(
-    /^https:\/\/nspd\.gov\.ru\/map\?theme_id=1/,
+    /nspd\.gov\.ru\/map\?theme_id=1/,
   );
   await page.getByRole("button", { name: "Save changes" }).click();
-  // The saved link is a WMS of nspd with a referer, so the map is proxied.
-  expect(saved.at(-1)).toMatchObject({ credit: "Росреестр (НСПД)" });
-  expect(saved.at(-1).referer).toContain("nspd.gov.ru/map?theme_id=1");
-  expect(saved.at(-1).url).toContain("nspd.gov.ru");
+  expect(saved.referer).toContain("nspd.gov.ru/map?theme_id=1");
+  expect(saved.layers.map((l) => [l.key, l.id, l.name])).toEqual([
+    ["parcels", "36048", "Земельные участки из ЕГРН"],
+    ["buildings", "36049", "Здания"],
+    ["quarters", "36070", "Кадастровое деление"],
+  ]);
+  // Turn on two layers; tiles come from the caster, never straight from nspd.
+  await page.getByRole("switch", { name: "Земельные участки из ЕГРН" }).click();
+  await page.getByRole("switch", { name: "Здания" }).click();
   await expect.poll(() => proxied.length).toBeGreaterThan(3);
-  // Tiles came from the caster, nothing went straight to the portal.
+  const keys = new Set(proxied.map((u) => u.searchParams.get("nspd")));
+  expect(keys.has("parcels")).toBe(true);
+  expect(keys.has("buildings")).toBe(true);
   expect(proxied[0].pathname).toBe("/api/rovers/map/tile");
-  expect(proxied[0].searchParams.get("bbox")).toMatch(/^-?\d/);
   expect(direct).toEqual([]);
-  await expect(page.getByText("Росреестр (НСПД)")).toBeVisible();
 });
 
 test("picked points go to a line, another object or a file", async ({

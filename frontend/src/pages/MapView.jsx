@@ -38,6 +38,7 @@ export function MapView({
   borders = NONE, // of Rosreestr: {id, kind, number, rings of [x, y, lat, lon]}
   openedBorder,
   onBorder,
+  overlays = NONE, // [{key, opacity}] of Rosreestr layers, stacked on top
   base, // {link, credit, href, opacity}
   pad = NONE,
   foot = 0, // the strip at the bottom
@@ -193,7 +194,27 @@ export function MapView({
     line.draft ? tones.draft : line.closed ? tones.closed : tones.open;
   const pictures =
     paper && drawing
-      ? tiles(drawing.frame, area, base.link, 19, base.proxy)
+      ? tiles(
+          drawing.frame,
+          area,
+          base.link,
+          19,
+          base.proxy ? "/api/rovers/map/tile?" : false,
+        )
+      : [];
+  // Transparent overlays (Rosreestr layers) stacked over the base, in order.
+  const stacked =
+    drawing && overlays.length
+      ? overlays.map((o) => ({
+          ...o,
+          pics: tiles(
+            drawing.frame,
+            area,
+            null,
+            19,
+            `/api/rovers/map/tile?nspd=${o.key}&`,
+          ),
+        }))
       : [];
   const last = draft && drawing?.points.find((p) => p.id === draft.ids.at(-1));
   const button = (name, Icon, act) => (
@@ -231,6 +252,29 @@ export function MapView({
           ))}
         </Box>
       )}
+      {stacked.map((o) => (
+        <Box
+          key={o.key}
+          aria-hidden
+          sx={{ position: "absolute", inset: 0, opacity: o.opacity / 100 }}
+        >
+          {o.pics.map((i) => (
+            <img
+              key={i.key}
+              src={i.src}
+              alt=""
+              draggable={false}
+              style={{
+                position: "absolute",
+                left: i.left,
+                top: i.top,
+                width: i.width + 0.6,
+                height: i.height + 0.6,
+              }}
+            />
+          ))}
+        </Box>
+      ))}
       {drawing && (
         <Box
           component="svg"
