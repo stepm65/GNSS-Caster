@@ -1,15 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  HEIGHT,
-  WIDTH,
-  measure,
-  mercator,
-  pan,
-  plan,
-  tiles,
-  zoom,
-} from "../src/plan.js";
+import { HEIGHT, WIDTH, measure, pan, plan, tiles, zoom } from "../src/plan.js";
 
 const at = (north, east, more = {}) => ({
   lat: 53 + north / 111320,
@@ -166,7 +157,10 @@ test("tiles of a map lie under the place they show", () => {
     .src.split("=")[1]
     .split(",")
     .map(Number);
-  const here = mercator(frame);
+  const here = {
+    x: (83 / 180) * Math.PI * 6378137,
+    y: 6378137 * Math.log(Math.tan((143 / 360) * Math.PI)),
+  };
   assert.ok(Math.abs(here.x - west) < 500 && Math.abs(here.y - north) < 500);
   assert.ok(Math.abs(east - west - (north - south)) < 1e-6);
   assert.deepEqual(tiles({ ...frame, k: 900 }, size, "https://m/{z}"), []);

@@ -245,12 +245,6 @@ test("a map goes under the plan only when it is asked for", async ({
   });
   await open(page);
   await page.getByRole("button", { name: "Layers" }).click();
-  await expect(
-    page.getByRole("link", { name: /Rosreestr map/ }),
-  ).toHaveAttribute(
-    "href",
-    /^https:\/\/nspd\.gov\.ru\/map\?zoom=[\d.]+&coordinate_x=93\d+\.\d+&coordinate_y=70\d+\.\d+/,
-  );
   expect(asked).toEqual([]);
   await page.getByRole("combobox", { name: "Map" }).click();
   await page.getByRole("option", { name: "OpenStreetMap" }).click();

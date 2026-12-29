@@ -468,6 +468,7 @@ export function fixture(pathname) {
         rtcm_settings: { 1077: true },
       },
     ],
+    "/api/rovers/cadastre": { plans: [], flat: true, system: "МСК-22, зона 2" },
     "/api/rovers/map": { url: "", credit: "" },
     "/api/rovers/live": {
       system: "МСК-22, зона 2",

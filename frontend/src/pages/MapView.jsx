@@ -5,7 +5,7 @@ import Add from "@mui/icons-material/Add";
 import Remove from "@mui/icons-material/Remove";
 import FitScreen from "@mui/icons-material/FitScreen";
 import { getLocale, t } from "../i18n";
-import { pan, plan, tiles, zoom } from "../plan";
+import { onto, pan, plan, tiles, zoom } from "../plan";
 
 const metres = (value, digits) =>
   new Intl.NumberFormat(getLocale(), { maximumFractionDigits: digits }).format(
@@ -35,6 +35,9 @@ export function MapView({
   opened,
   names = true,
   sides = true,
+  borders = NONE, // of Rosreestr: {id, kind, number, rings of [x, y, lat, lon]}
+  openedBorder,
+  onBorder,
   base, // {link, credit, href, opacity}
   pad = NONE,
   foot = 0, // the strip at the bottom
@@ -255,6 +258,17 @@ export function MapView({
             userSelect: "none",
           }}
         >
+          {drawing && borders.length > 0 && (
+            <Borders
+              items={borders}
+              at={onto(drawing.frame, area)}
+              area={area}
+              light={light}
+              text={text}
+              opened={openedBorder}
+              onOpen={onBorder && ((item) => tap(() => onBorder(item)))}
+            />
+          )}
           {around && (
             <g opacity="0.55">
               {around.lines.map((line, i) => (
@@ -539,4 +553,89 @@ function Shape({ line, tone, width, onClick }) {
       )}
     </>
   );
+}
+
+const BORDER = {
+  light: {
+    land: "#7e22ce",
+    building: "#475569",
+    zone: "#0f766e",
+    quarter: "#7e22ce",
+  },
+  dark: {
+    land: "#d8a4ff",
+    building: "#a8b3c2",
+    zone: "#5eead4",
+    quarter: "#d8a4ff",
+  },
+};
+const Borders = React.memo(
+  BorderShapes,
+  (a, b) =>
+    // The way from places to pixels is a new function each time; the frame is not.
+    ["items", "area", "light", "opened"].every((key) => a[key] === b[key]) &&
+    !!a.onOpen === !!b.onOpen &&
+    [0, 1].every((i) => a.at([53, 83])[i] === b.at([53, 83])[i]) &&
+    a.at([54, 84])[0] === b.at([54, 84])[0],
+);
+function BorderShapes({ items, at, area, light, text, opened, onOpen }) {
+  const tones = BORDER[light ? "light" : "dark"];
+  // Large ones first, so that small ones lie above and can be tapped.
+  return [...items].reverse().map((item) => {
+    const rings = item.rings.map((ring) =>
+      ring.map(([, , lat, lon]) => at([lat, lon])),
+    );
+    const xs = rings.flat().map((p) => p[0]),
+      ys = rings.flat().map((p) => p[1]);
+    const [x0, x1, y0, y1] = [xs, ys].flatMap((list) => [
+      list.reduce((a, b) => Math.min(a, b)),
+      list.reduce((a, b) => Math.max(a, b)),
+    ]);
+    if (x1 < 0 || y1 < 0 || x0 > area.w || y0 > area.h) return null;
+    const surface = item.kind === "land" || item.kind === "building",
+      path = rings
+        .map(
+          (ring) =>
+            `M${ring.map((p) => p.map((v) => v.toFixed(1)).join(" ")).join("L")}`,
+        )
+        .join("");
+    const short = item.number.split(":").at(-1);
+    return (
+      <g key={item.id} data-border={item.number}>
+        <path
+          d={path}
+          fillRule="evenodd"
+          fill={surface ? tones[item.kind] : "none"}
+          fillOpacity={opened === item.id ? 0.22 : 0.05}
+          stroke={tones[item.kind]}
+          strokeWidth={
+            opened === item.id ? 2.6 : item.kind === "quarter" ? 2 : 1.4
+          }
+          strokeDasharray={{ quarter: "14 5 3 5", zone: "7 5" }[item.kind]}
+          strokeLinejoin="round"
+          pointerEvents={onOpen ? (surface ? "all" : "stroke") : "none"}
+          style={onOpen && { cursor: "pointer" }}
+          onClick={onOpen?.(item)}
+        />
+        {surface && x1 - x0 > 44 && y1 - y0 > 24 && (
+          <text
+            x={(Math.max(x0, 0) + Math.min(x1, area.w)) / 2}
+            // The number of a parcel stands at its edge: houses are in the middle.
+            y={
+              item.kind === "land"
+                ? Math.max(y0, 0) + 20
+                : (Math.max(y0, 0) + Math.min(y1, area.h)) / 2 + 4
+            }
+            {...text}
+            fill={tones[item.kind]}
+            fontSize="12"
+            fontWeight="650"
+            textAnchor="middle"
+          >
+            :{short}
+          </text>
+        )}
+      </g>
+    );
+  });
 }

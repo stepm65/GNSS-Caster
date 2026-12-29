@@ -30,11 +30,13 @@ import FullscreenExit from "@mui/icons-material/FullscreenExit";
 import Close from "@mui/icons-material/Close";
 import ExpandLess from "@mui/icons-material/ExpandLess";
 import ExpandMore from "@mui/icons-material/ExpandMore";
-import { serverMessage, t } from "../i18n";
+import { getLocale, serverMessage, t } from "../i18n";
 import { api } from "../api";
 import { copyText } from "../clipboard";
 import { useAction, useResource } from "../hooks";
-import { measure, mercator } from "../plan";
+import { measure } from "../plan";
+import { nearest } from "../cadastre";
+import { CadastreForm, borderName } from "./Cadastre";
 import { Session } from "../session";
 import {
   Confirm,
@@ -87,6 +89,7 @@ const VIEW = {
   rovers: true,
   track: false,
   bases: false,
+  cadastre: true,
   base: "none",
   opacity: 70,
 };
@@ -128,6 +131,8 @@ function useWhole() {
   return [whole, turn];
 }
 
+const NONE = [];
+const signed = (v) => `${v >= 0 ? "+" : "−"}${metres(Math.abs(v), 2)}`;
 const near = (a, b) =>
   Math.hypot(
     a.lat - b.lat,
@@ -160,8 +165,7 @@ export default function SurveyMap() {
     [hidden, setHidden] = useState([]),
     [past, setPast] = useState([]),
     [form, setForm] = useState(""),
-    [anchor, setAnchor] = useState(null),
-    [frame, setFrame] = useState(null);
+    [anchor, setAnchor] = useState(null);
   const listed = list ?? (!small && !whole);
 
   const { shown, items } = survey,
@@ -202,12 +206,32 @@ export default function SurveyMap() {
       60000,
     ),
     live = useResource(view.rovers ? "/api/rovers/live" : null, 3000),
-    own = useResource("/api/rovers/map", 0);
+    own = useResource("/api/rovers/map", 0),
+    plans = useResource("/api/rovers/cadastre", 0);
 
   const every = data?.items || [],
     byId = useMemo(() => new Map(every.map((p) => [p.id, p])), [every]),
     points = every.filter((p) => !hidden.includes(p.code)),
     seen = new Set(points.map((p) => p.id));
+  // Boundaries around everything that is shown, with a margin of 300 m.
+  const span = every.length
+    ? [Math.min, Math.max].map((edge) =>
+        ["lat", "lon"].map((key) =>
+          every.reduce((a, p) => edge(a, p[key]), every[0][key]),
+        ),
+      )
+    : null;
+  const around = span && {
+    lat: (span[0][0] + span[1][0]) / 2,
+    lon: (span[0][1] + span[1][1]) / 2,
+  };
+  const borders = useResource(
+      view.cadastre && around && plans.data?.plans.length
+        ? `/api/rovers/cadastre/objects?lat=${around.lat.toFixed(4)}&lon=${around.lon.toFixed(4)}&radius=${Math.round(near({ lat: span[0][0], lon: span[0][1] }, around) / 50) * 50 + 300}`
+        : null,
+      0,
+    ),
+    parcels = (view.cadastre && borders.data?.items) || NONE;
   const allLines = data?.lines || [];
   // A drawn line without some of its corners would be another line.
   const lines = allLines.filter(
@@ -218,6 +242,8 @@ export default function SurveyMap() {
     every.some((p) => p.x != null) || (data && data.system !== "WGS84");
   const chosen = picked.filter((id) => seen.has(id)),
     card = opened?.point && byId.get(opened.point),
+    parcel =
+      opened?.border && parcels.find((item) => item.id === opened.border),
     line =
       opened?.line &&
       allLines.find(
@@ -237,6 +263,11 @@ export default function SurveyMap() {
     setDraft(null);
     setGauge([]);
   }, [names]);
+
+  // A card and the layers share one place: the last asked for is seen.
+  useEffect(() => {
+    if (opened) setSheet((old) => (old === "layers" ? "" : old));
+  }, [opened]);
 
   const again = () => {
     survey.refresh();
@@ -629,6 +660,16 @@ export default function SurveyMap() {
         opened={opened?.point}
         names={view.names}
         sides={view.sides}
+        borders={parcels}
+        openedBorder={opened?.border}
+        onBorder={
+          tool === "pick" && !picked.length
+            ? (item) =>
+                setOpened(
+                  opened?.border === item.id ? null : { border: item.id },
+                )
+            : undefined
+        }
         base={base}
         crosshair={tool !== "pick"}
         // The bar of a tool opens above the strip and must not cover points.
@@ -636,7 +677,7 @@ export default function SurveyMap() {
           small ? [64, 0, bar + 120, 0] : [84, 40, bar + 70, listed ? 300 : 0]
         }
         foot={bar}
-        buttons={!small || (tool === "pick" && !card && !line)}
+        buttons={!small || (tool === "pick" && !card && !line && !parcel)}
         // What a card covers: its point is moved out from under it.
         cover={small ? { bottom: bar + 410 } : { right: 310 }}
         onPoint={onPoint}
@@ -647,7 +688,6 @@ export default function SurveyMap() {
         }
         onOther={(id) => tool === "pick" && survey.setPicked([id])}
         onEmpty={() => tool === "pick" && setOpened(null)}
-        onFrame={setFrame}
       />
       {!points.length && (
         <Typography
@@ -794,8 +834,9 @@ export default function SurveyMap() {
           onView={setView}
           own={own.data}
           isAdmin={isAdmin}
-          frame={frame}
+          plans={plans.data?.plans}
           onLink={() => setForm("link")}
+          onCadastre={() => setForm("cadastre")}
           onClose={() => setSheet("")}
           sx={{
             ...floating,
@@ -806,14 +847,16 @@ export default function SurveyMap() {
           }}
         />
       )}
-      {(card || line) && sheet !== "layers" && (
+      {(card || line || parcel) && sheet !== "layers" && (
         <Paper
           variant="outlined"
           role="region"
           aria-label={
-            card
-              ? t("Point {0}", [card.name])
-              : t("Line {0}", [line.code || t("Without a line")])
+            parcel
+              ? borderName(parcel)
+              : card
+                ? t("Point {0}", [card.name])
+                : t("Line {0}", [line.code || t("Without a line")])
           }
           sx={{
             ...floating,
@@ -824,9 +867,12 @@ export default function SurveyMap() {
             zIndex: 3,
           }}
         >
-          {card ? (
+          {parcel ? (
+            <ParcelCard item={parcel} onClose={() => setOpened(null)} />
+          ) : card ? (
             <PointCard
               point={card}
+              border={nearest(card, parcels)}
               flat={flat}
               canEdit={canEdit}
               onClose={() => setOpened(null)}
@@ -1214,6 +1260,19 @@ export default function SurveyMap() {
           }}
         />
       )}
+      {form === "cadastre" && (
+        <CadastreForm
+          data={plans.data}
+          canEdit={canEdit}
+          onClose={() => setForm("")}
+          onChange={() => {
+            plans.refresh();
+            borders.refresh();
+            setView({ cadastre: true });
+          }}
+          onSystem={() => setForm("system")}
+        />
+      )}
       <Dialog
         open={form === "system"}
         onClose={() => setForm("")}
@@ -1229,7 +1288,14 @@ export default function SurveyMap() {
         >
           <Close />
         </IconButton>
-        <Coordinates points={every} onSaved={resource.refresh} />
+        <Coordinates
+          points={every}
+          onSaved={() => {
+            resource.refresh();
+            plans.refresh();
+            borders.refresh();
+          }}
+        />
       </Dialog>
     </Box>
   );
@@ -1261,8 +1327,49 @@ function CardTitle({ children, onClose }) {
   );
 }
 
+function ParcelCard({ item, onClose }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <>
+      <CardTitle onClose={onClose}>{borderName(item)}</CardTitle>
+      <Typography sx={{ mb: 1 }}>
+        {[
+          item.area != null && t("{0} m²", [number(item.area)]),
+          item.purpose,
+          item.address,
+        ]
+          .filter(Boolean)
+          .map((line) => (
+            <Box key={line} component="span" sx={{ display: "block" }}>
+              {line}
+            </Box>
+          ))}
+      </Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 1.25 }}>
+        {item.formed
+          ? t("Rosreestr data as of {0}", [
+              new Date(`${item.formed}T12:00`).toLocaleDateString(getLocale()),
+            ])
+          : t("Rosreestr data")}
+        {item.accuracy != null &&
+          ` · ${t("accuracy of corners {0} m", [metres(item.accuracy, 2)])}`}
+      </Typography>
+      {item.number && (
+        <Button
+          size="small"
+          variant="outlined"
+          onClick={async () => setCopied(await copyText(item.number))}
+        >
+          {copied ? t("Copied") : t("Copy the number")}
+        </Button>
+      )}
+    </>
+  );
+}
+
 function PointCard({
   point: p,
+  border,
   flat,
   canEdit,
   onClose,
@@ -1319,6 +1426,26 @@ function PointCard({
         ])}
         {p.distance != null && ` · ${t("{0} to the base", [far(p.distance)])}`}
       </Typography>
+      {border && (
+        <Typography variant="body2" sx={{ mb: 1.25 }}>
+          {t(
+            border.distance < 0.005
+              ? "On the boundary of {0}"
+              : border.inside
+                ? "{1} m to the boundary of {0}, inside"
+                : "{1} m to the boundary of {0}, outside",
+            [borderName(border.item), metres(border.distance, 2)],
+          )}
+          {border.corner.distance < 2 && (
+            <Box component="span" sx={{ display: "block" }}>
+              {t("From its corner: X {0}, Y {1} m", [
+                signed(border.corner.dx),
+                signed(border.corner.dy),
+              ])}
+            </Box>
+          )}
+        </Typography>
+      )}
       <Button
         fullWidth
         variant="contained"
@@ -1376,15 +1503,12 @@ function LayersPanel({
   onView,
   own,
   isAdmin,
-  frame,
+  plans,
   onLink,
+  onCadastre,
   onClose,
   sx,
 }) {
-  const at = frame && mercator(frame);
-  const cadastre =
-    at &&
-    `https://nspd.gov.ru/map?zoom=${Math.max(4, Math.min(19, Math.log2((frame.k * 40075017 * Math.cos((frame.lat * Math.PI) / 180)) / 256))).toFixed(1)}&coordinate_x=${at.x.toFixed(2)}&coordinate_y=${at.y.toFixed(2)}&theme_id=1`;
   return (
     <Paper
       variant="outlined"
@@ -1436,17 +1560,28 @@ function LayersPanel({
           {t("Map by a link")}
         </Button>
       )}
-      {cadastre && (
-        <Button
-          size="small"
-          href={cadastre}
-          target="_blank"
-          rel="noreferrer"
-          sx={{ display: "flex", justifyContent: "flex-start" }}
-        >
-          {t("Open this place in the Rosreestr map")}
+      <Box sx={{ borderTop: 1, borderColor: "divider", mt: 1, pt: 1 }}>
+        {plans?.length > 0 && (
+          <Stack
+            component="label"
+            direction="row"
+            alignItems="center"
+            justifyContent="space-between"
+          >
+            <Typography variant="body2">{t("Rosreestr boundaries")}</Typography>
+            <Switch
+              size="small"
+              checked={view.cadastre}
+              onChange={(e) => onView({ cadastre: e.target.checked })}
+            />
+          </Stack>
+        )}
+        <Button size="small" variant="outlined" onClick={onCadastre}>
+          {plans?.length
+            ? t("Rosreestr files: {0}", [number(plans.length)])
+            : t("Add Rosreestr boundaries")}
         </Button>
-      )}
+      </Box>
       <Box sx={{ borderTop: 1, borderColor: "divider", mt: 1, pt: 1 }}>
         {switches.map(([key, name]) => (
           <Stack

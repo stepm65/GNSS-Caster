@@ -147,13 +147,15 @@ export function measure(points, closed) {
   return { length, area: closed ? Math.abs(area) / 2 : 0 };
 }
 
-const RADIUS = 6378137,
-  WORLD = 2 * Math.PI * RADIUS;
-/** The same place on a map of cadastre and other services: EPSG:3857. */
-export const mercator = ({ lat, lon }) => ({
-  x: (lon * WORLD) / 360,
-  y: RADIUS * Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)),
-});
+/** Where a place is on the drawing. */
+export const onto =
+  (frame, size) =>
+  ([lat, lon]) => [
+    size.w / 2 + (lon - frame.lon) * METRES * shrink(frame.lat) * frame.k,
+    size.h / 2 - (lat - frame.lat) * METRES * frame.k,
+  ];
+
+const WORLD = 2 * Math.PI * 6378137; // EPSG:3857
 
 /** Pictures of a web map under the frame. A link has {z}{x}{y} or {bbox}. */
 export function tiles(frame, size, link, deepest = 19) {
