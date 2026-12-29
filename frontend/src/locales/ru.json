@@ -1795,5 +1795,6 @@
   "Default": "По умолчанию",
   "Layer number": "Номер слоя",
   "Add a layer": "Добавить слой",
-  "For a map that answers only its own site, put its address here. Leave empty for ordinary maps.": "Для карты, которая отвечает только своему сайту, впишите её адрес. Для обычных карт оставьте пустым."
+  "For a map that answers only its own site, put its address here. Leave empty for ordinary maps.": "Для карты, которая отвечает только своему сайту, впишите её адрес. Для обычных карт оставьте пустым.",
+  "{0} set up Rosreestr (NSPD) layers": "{0}: настроены слои Росреестра (НСПД)"
 }

@@ -365,6 +365,7 @@ const ACTIONS = [
   ["rovers/surveys/*/lines", "{0} drew a line"],
   ["rovers/surveys/*/lines/*/delete", "{0} deleted a line"],
   ["rovers/map", "{0} changed the link to the map"],
+  ["rovers/map/nspd", "{0} set up Rosreestr (NSPD) layers"],
   ["rovers/cadastre", "{0} loaded boundaries of Rosreestr"],
   ["rovers/cadastre/*/delete", "{0} deleted boundaries of Rosreestr"],
   ["rovers/points/delete", "{0} deleted rover points"],
