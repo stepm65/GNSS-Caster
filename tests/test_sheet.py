@@ -127,6 +127,9 @@ class SheetTests(unittest.TestCase):
         self.assertNotRegex(text, r'@[A-Z]')      # every place of the empty drawing is filled
         cells = text.split('\r\n')
         self.assertIn('Водопровод', cells)
+        at = cells.index('*Active')
+        self.assertGreater(float(cells[cells.index('12', at) + 1]), 2380000)      # it opens at the plan
+        self.assertGreater(float(cells[cells.index('22', at) + 1]), 600000)
         handles = [cells[i + 1] for i in range(0, len(cells) - 1, 2) if cells[i].strip() == '5']
         self.assertEqual(len(handles), len(set(handles)))
         try:
@@ -139,6 +142,10 @@ class SheetTests(unittest.TestCase):
         self.assertFalse(report.errors + report.fixes)
         places = [tuple(round(value, 3) for value in point.dxf.location) for point in plan.modelspace().query('POINT')]
         self.assertEqual(places, [(round(item['y'], 3), round(item['x'], 3), round(item['h'], 3)) for item in rows])
+        view = plan.viewports.get('*Active')[0].dxf
+        page = [corner for corner in (drawing.ground(0, 0), drawing.ground(drawing.width, drawing.height))]
+        self.assertAlmostEqual(view.center[0], (page[0][0] + page[1][0]) / 2, 3)
+        self.assertGreaterEqual(view.height, page[1][1] - page[0][1])
         water = [line for line in plan.modelspace().query('LWPOLYLINE[layer=="Водопровод"]')]
         self.assertEqual([len(line) for line in water], [4])
 
