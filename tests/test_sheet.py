@@ -209,6 +209,22 @@ class SheetTests(unittest.TestCase):
                 pairs = [part[i + 1] for part in (entities, blocks) for i in range(1, len(part) - 1, 2) if part[i].strip() == '0']
                 self.assertEqual(count(kind), pairs.count(name), name)
 
+    def test_a_power_line_is_signed_with_its_voltage(self):
+        rows, lines, _ = self.plan()
+        ends = [row(0, 0, 100), row(0, 60, 100), row(4, 62, 100), row(60, 62, 100)]
+        for name, words, times in (('ЛЭП', 'ВЛ', 2), ('ЛЭП 10кВ', 'ВЛ 10 кВ', 2), ('ВЛ-0.4 кВ', 'ВЛ 0,4 кВ', 2), ('ЛЭП 12', 'ВЛ', 2)):
+            line = {'kind': 'overhead', 'code': name, 'closed': False}
+            text = self.sheet.make(ends, [(line, ends)], self.sheet.check({'contours': False}), 'S', 'dxf')[0].decode('cp1251').split('\r\n')
+            self.assertEqual(text.count(words), times, name)
+
+    def test_every_fourth_contour_is_thick_and_only_it_has_a_height(self):
+        rows = [row(x, y, 134.6 + x / 20) for x in range(0, 81, 10) for y in range(0, 81, 10)]
+        draw = self.sheet.build(rows, [], self.sheet.check({'labels': 'none'}), 'S')
+        lines = {item[-1]: item[4] for item in draw.items if item[0] == 'line' and item[1] == 'Горизонтали' and item[-1] is not None}
+        self.assertEqual({height for height, width in lines.items() if width > 0.2}, {136.0, 138.0})
+        self.assertIn(136.5, lines)
+        self.assertEqual({item[4] for item in draw.items if item[0] == 'text' and item[1] == 'Горизонтали'}, {'136', '138'})
+
     def test_dwg_codes(self):
         bits = self.sheet._Bits()
         for value in (0, 256, 7, 300):

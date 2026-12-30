@@ -23960,7 +23960,7 @@ LINE_KINDS = {
     'heat': ('Heating pipe', 'Теплотрасса', 'TEPLOTRASSA', 6, ('#a21caf', '#f0abfc'), (2, 1), 'Т', ('теплотрасса', 'теплосеть')),
     'cable': ('Power cable', 'Электрокабель', 'ELEKTROKABEL', 1, ('#b91c1c', '#f87171'), (2, 1), 'W', ('электрокабель', 'кабель')),
     'comm': ('Communication cable', 'Кабель связи', 'SVYAZ', 3, ('#15803d', '#4ade80'), (2, 1), 'С', ('связь', 'волс')),
-    'overhead': ('Overhead line', 'Воздушная ЛЭП', 'LEP', 10, ('#be123c', '#fda4af'), None, '', ('лэп', 'влэп')),
+    'overhead': ('Overhead line', 'Воздушная ЛЭП', 'LEP', 10, ('#be123c', '#fda4af'), None, 'ВЛ', ('лэп', 'влэп')),
     'road': ('Road edge', 'Край дороги', 'DOROGA', 8, ('#4b5563', '#9ca3af'), None, '', ('дорога', 'road')),
     'curb': ('Kerb', 'Бордюр', 'BORDYUR', 9, ('#6b7280', '#d1d5db'), None, '', ('бордюр', 'curb', 'kerb')),
     'rail': ('Railway', 'Железная дорога', 'ZHD', 250, ('#000000', '#ffffff'), None, '', ('жд', 'рельсы', 'rail')),
@@ -24069,6 +24069,18 @@ def survey_lines(rows, surveys, distance):
     return lines
 
 
+def line_letters(line):
+    """What is written along a line; the voltage of a power line is taken from its name."""
+    kind = LINE_KINDS.get(line.get('kind') or '')
+    if not kind:
+        return ''
+    if line['kind'] == 'overhead':
+        found = re.search(r'(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:кв|kv)\b', f"{line.get('name') or ''} {line.get('code') or ''}", re.I)
+        if found:
+            return f"{kind[6]} {found[1].replace('.', ',')} кВ"
+    return kind[6]
+
+
 def _opening_view(rows):
     """The table that opens a drawing at its points: they are far from the zero of coordinates."""
     if not rows:
@@ -24132,7 +24144,7 @@ def points_dxf(rows, lines):
                 out += [(0, 'TEXT'), (8, layer), *place(row, shift), (40, '0.4'), (1, clean(text))]
     for line, path in lines:
         kind = used_lines.get(line.get('kind'))
-        layer, letter = (kind[2], kind[6]) if kind else ('LINES', '')
+        layer, letter = (kind[2], line_letters(line)) if kind else ('LINES', '')
         dash = [(6, f"DASH_{line['kind'].upper()}")] if kind and kind[5] else []
         out += [(0, 'POLYLINE'), (8, layer), *dash, (66, 1), (10, '0.0'), (20, '0.0'), (30, '0.0'), (70, 9 if line['closed'] else 8)]
         for row in path[:-1] if line['closed'] else path:
@@ -24835,7 +24847,7 @@ import math
 import struct
 import zlib
 
-from app.ntrip.points import LINE_KINDS, POINT_KINDS
+from app.ntrip.points import LINE_KINDS, POINT_KINDS, line_letters
 
 SCALES = (200, 500, 1000, 2000, 5000)
 FORMATS = {'A4': (210, 297), 'A3': (297, 420), 'A2': (420, 594), 'A1': (594, 841), 'A0': (841, 1189)}
@@ -25230,7 +25242,7 @@ def build(rows, lines, settings, system_name):
     if settings['contours']:
         interval = settings['interval'] or usual_interval(scale)
         for level, path, closed in contours(points, found, interval):
-            main = round(level / interval) % 5 == 0
+            main = round(level / interval) % (4 if interval in (0.25, 0.5, 2.5) else 5) == 0     # 2 m apart for 0.5
             words = f'{level:.2f}'.rstrip('0').rstrip('.')
             for part, ring in outside(smooth([draw.paper(*place) for place in path], closed), closed, buildings):
                 whole = part + part[:1] if ring else part
@@ -25238,7 +25250,7 @@ def build(rows, lines, settings, system_name):
                 if size < 3 and not ring:
                     continue
                 gaps = []
-                if size > (30 if main else 60):
+                if main and size > 30:
                     half = text_width(words, 1.8) / 2 + 0.6
                     x, y, angle = along(whole, [size / 2])[0]
                     gaps = [(size / 2 - half, size / 2 + half)]
@@ -25308,10 +25320,14 @@ def draw_line(draw, line, way, room, points, found):
         return
     pen = {'building': 0.25, 'fence': 0.2, 'fence_metal': 0.2, 'fence_stone': 0.2, 'pipe': 0.4, 'curb': 0.12, 'road': 0.15}.get(key, 0.2 if kind and kind[6] else 0.15)
     dash = kind[5] if kind else None
-    letter = kind[6] if kind else ''
+    letter = line_letters(line)
     if letter and size > 8:
         times = max(1, int(size / 45))
         spots, half = [size * (i + 0.5) / times for i in range(times)], text_width(letter, 2.0) / 2 + 0.6
+        if key == 'overhead':       # between the poles, clear of the arrows
+            ends = [length(whole[:i + 1]) for i in range(len(whole))]
+            spans = sorted(((b - a, (a + b) / 2) for a, b in zip(ends, ends[1:])), reverse=True)
+            spots = sorted(at for size_, at in spans if size_ > 2 * half + 10) or [spans[0][1]]
         for part in broken(whole, [(at - half, at + half) for at in spots]):
             draw.line(layer, part, False, pen, dash=dash, only='pdf')
         draw.line(layer, corners, closed, pen, dash=dash, only='dxf')
@@ -25319,7 +25335,9 @@ def draw_line(draw, line, way, room, points, found):
             turn = math.radians(readable(angle))
             draw.text(layer, x + math.sin(turn), y - math.cos(turn), letter, 2.0, math.degrees(turn), 'c', only='pdf')
             draw.text(layer, x - math.sin(turn) * 0.5, y + math.cos(turn) * 0.5, letter, 2.0, math.degrees(turn), 'c', only='dxf')
-            room.take((x - 1.5, y - 1.5, x + 1.5, y + 1.5), 8)
+            for part in range(-int(half / 1.5), int(half / 1.5) + 1):
+                px, py = x + math.cos(turn) * part * 1.5, y + math.sin(turn) * part * 1.5
+                room.take((px - 1.5, py - 1.5, px + 1.5, py + 1.5), 8)
     else:
         draw.line(layer, corners, closed, pen, dash=dash)
     if key == 'fence':
