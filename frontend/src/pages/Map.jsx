@@ -54,6 +54,7 @@ import {
 } from "../components";
 import { Coordinates, far, metres, place, solutions } from "./Field";
 import { MapView } from "./MapView";
+import { PointPhotos } from "./Photos";
 import { SheetForm } from "./Sheet";
 import { KindSelect, kindName, useKinds } from "./Kinds";
 import {
@@ -85,7 +86,7 @@ const pointFields = [
 ];
 const formats = [
   ["csv", "CSV"],
-  ["txt", "TXT for CAD"],
+  ["txt", "TXT for UniFix and CAD"],
   ["dxf", "DXF"],
   ["kml", "KML"],
   ["geojson", "GeoJSON"],
@@ -1051,6 +1052,15 @@ export default function SurveyMap() {
                 setOpened(null);
               }}
               onDelete={() => setForm("delete")}
+              photos={
+                <PointPhotos
+                  key={card.id}
+                  name={card.name}
+                  ids={card.photos}
+                  canEdit={canEdit}
+                  onChange={again}
+                />
+              }
             />
           ) : (
             <>
@@ -1395,6 +1405,17 @@ export default function SurveyMap() {
               {t(name)}
             </MenuItem>
           ))}
+        {points.some(
+          (p) => p.photos?.length && (!chosen.length || chosen.includes(p.id)),
+        ) && (
+          <MenuItem
+            component="a"
+            href={`/api/rovers/photos/archive?${file}`}
+            onClick={() => setAnchor(null)}
+          >
+            {t("Photos (ZIP)")}
+          </MenuItem>
+        )}
       </Menu>
       <Snackbar
         open={Boolean(action.notice)}
@@ -1632,6 +1653,7 @@ function PointCard({
   onLine,
   onMore,
   onDelete,
+  photos,
 }) {
   const [copied, setCopied] = useState(0);
   const rows =
@@ -1682,6 +1704,18 @@ function PointCard({
         ])}
         {p.distance != null && ` · ${t("{0} to the base", [far(p.distance)])}`}
       </Typography>
+      {photos}
+      {flat && (
+        <Button
+          size="small"
+          variant="outlined"
+          fullWidth
+          href={`/stakeout?point=${p.id}`}
+          sx={{ mb: 1 }}
+        >
+          {t("Find on the ground")}
+        </Button>
+      )}
       {border && (
         <Typography variant="body2" sx={{ mb: 1.25 }}>
           {t(
@@ -2398,6 +2432,15 @@ function PointTable({
           },
           { key: "code", label: "Line", render: (r) => r.code || "—" },
           { key: "note", label: "Caption", render: (r) => r.note || "—" },
+          ...(points.some((r) => r.photos?.length)
+            ? [
+                {
+                  key: "photos",
+                  label: "Photos",
+                  render: (r) => r.photos?.length || "—",
+                },
+              ]
+            : []),
           {
             key: "x",
             label: flat ? "X (north)" : "Latitude",

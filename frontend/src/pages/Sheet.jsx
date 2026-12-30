@@ -29,6 +29,7 @@ const INTERVALS = [0, 0.1, 0.25, 0.5, 1, 2, 5];
 /** A plan of the survey on a sheet: scale, paper, contours and the stamp. */
 export function SheetForm({ query, object, canEdit, onClose }) {
   const saved = useResource("/api/rovers/sheet", 0),
+    plans = useResource("/api/rovers/drawings", 0),
     action = useAction();
   const [value, setValue] = useState(null),
     [own, setOwn] = useState(false),
@@ -215,6 +216,26 @@ export function SheetForm({ query, object, canEdit, onClose }) {
               }
               label={t("Table of signs on the sheet")}
             />
+            {(plans.data?.drawings || []).map((plan) => (
+              <FormControlLabel
+                key={plan.id}
+                sx={{ mb: 1 }}
+                control={
+                  <Switch
+                    checked={(value.plans || []).includes(plan.id)}
+                    onChange={(event) =>
+                      setValue({
+                        ...value,
+                        plans: event.target.checked
+                          ? [...(value.plans || []), plan.id]
+                          : value.plans.filter((id) => id !== plan.id),
+                      })
+                    }
+                  />
+                }
+                label={t("Old plan under the survey: {0}", [plan.name])}
+              />
+            ))}
             {value.contours && (
               <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
                 {t(

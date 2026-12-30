@@ -402,6 +402,16 @@ test("a slow and failing portal still gives the whole map", async ({
 test("a plan is made on a sheet with a stamp", async ({ page }) => {
   const asked = [];
   let refuse = true;
+  await page.route("**/api/rovers/drawings", (route) =>
+    route.fulfill({
+      json: {
+        drawings: [{ id: 5, name: "school.dwg", system: "", away: 0 }],
+        flat: true,
+        system: "msk22-2",
+        title: "МСК-22, зона 2",
+      },
+    }),
+  );
   await page.route("**/api/rovers/sheet/file?*", (route) => {
     asked.push(new URL(route.request().url()).searchParams);
     if (refuse)
@@ -449,7 +459,9 @@ test("a plan is made on a sheet with a stamp", async ({ page }) => {
   expect(asked.at(-1).get("survey")).toBe("2");
   expect(sent[0][1].scale).toBe(1000);
   expect(settings.legend).toBe(false);
+  expect(settings.plans || []).toEqual([]);
   await form.getByLabel("Table of signs on the sheet").click();
+  await form.getByLabel("Old plan under the survey: school.dwg").click();
   // Any other scale.
   await form.getByRole("combobox", { name: /^Scale/ }).click();
   await page.getByRole("option", { name: "Another one" }).click();
@@ -459,6 +471,7 @@ test("a plan is made on a sheet with a stamp", async ({ page }) => {
   expect(JSON.parse(asked.at(-1).get("settings"))).toMatchObject({
     scale: 750,
     legend: true,
+    plans: [5],
   });
   await form.getByRole("button", { name: "Download DWG" }).click();
   await expect.poll(() => asked.at(-1).get("format")).toBe("dwg");
@@ -708,4 +721,48 @@ test("coordinates are copied without HTTPS too", async ({ page }) => {
   expect(await page.evaluate(() => window.copied)).toBe(
     [x, y, h].map((v) => v.toFixed(3)).join(" "),
   );
+});
+
+test("photos of a point are seen, deleted and downloaded", async ({ page }) => {
+  let ids = [31, 32];
+  const kept = fixture("/api/rovers/points");
+  await page.route("**/api/rovers/points?*", (route) =>
+    route.fulfill({
+      json: {
+        ...kept,
+        items: kept.items.map((p, i) => (i ? p : { ...p, photos: ids })),
+      },
+    }),
+  );
+  await page.route("**/api/rovers/photos/*", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"/>',
+    }),
+  );
+  const sent = await catchPosts(page, "photos/32/delete");
+  await open(page);
+  const name = kept.items[0].name;
+  await dot(page, name).click();
+  await page
+    .getByRole("button", { name: `Photo 1 of point ${name}`, exact: true })
+    .click();
+  const shown = page.getByRole("dialog");
+  await expect(shown.getByRole("img")).toHaveAttribute("src", /photos\/31$/);
+  await axe(page);
+  await shown.getByRole("button", { name: "Next" }).click();
+  await expect(shown.getByRole("img")).toHaveAttribute("src", /photos\/32$/);
+  await shown.getByRole("button", { name: "Delete" }).click();
+  expect(sent).toEqual([]);
+  ids = [31];
+  await shown.getByRole("button", { name: "Yes, delete the photo" }).click();
+  await expect(shown).toHaveCount(0);
+  expect(sent.length).toBe(1);
+  await expect(page.getByRole("button", { name: /^Photo \d of/ })).toHaveCount(
+    1,
+  );
+  await page.getByRole("button", { name: "Download" }).click();
+  await expect(
+    page.getByRole("menuitem", { name: "Photos (ZIP)" }),
+  ).toHaveAttribute("href", /photos\/archive\?.*survey=2/);
 });

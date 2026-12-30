@@ -217,6 +217,40 @@ class SheetTests(unittest.TestCase):
             text = self.sheet.make(ends, [(line, ends)], self.sheet.check({'contours': False}), 'S', 'dxf')[0].decode('cp1251').split('\r\n')
             self.assertEqual(text.count(words), times, name)
 
+    def test_an_old_plan_lies_under_the_survey_and_not_on_the_stamp(self):
+        rows = [row(x, y) for x in (0, 50) for y in (0, 50)]
+        x, y = rows[0]['x'], rows[0]['y']
+        asked = []
+
+        def old(window):
+            asked.append(window)
+            yield 'line', [(x - 9000, y + 25), (x + 9000, y + 25)]
+            yield 'line', [(x + step, y - 9000 if step % 2 else y + 9000) for step in range(-60, 0)]
+            for down in range(4):
+                yield 'text', x + 20, y + 20, 'Школа\nд. 5', 1.0, 0.3, 1, down
+            yield 'text', x + 9000, y, 'далеко', 1.0, 0.0, 0, 0
+        for legend in (False, True):
+            settings = self.sheet.check({'legend': legend, 'contours': False, 'plans': [1, 'x', True]})
+            self.assertEqual(settings['plans'], [1])
+            draw = self.sheet.build(rows, [], settings, 'S', old)
+            south, north, west, east = asked[-1]
+            self.assertTrue(south < x < north and west < y < east)
+            own = [item for item in draw.items if item[1] == self.sheet.OLD]
+            self.assertEqual(sum(item[0] == 'text' for item in own), 8)
+            left, top = draw.width - 5 - 185, 5 + 55 + 24
+            for item in own:
+                for px, py in item[2] if item[0] == 'line' else [item[2:4]]:
+                    self.assertTrue(20 - 1e-6 <= px <= draw.width - 5 + 1e-6 and 5 - 1e-6 <= py <= draw.height - 5 + 1e-6)
+                    self.assertFalse(px > left + 1e-6 and py < top - 1e-6)
+        for kind in ('pdf', 'dxf', 'dwg'):
+            body, _ = self.sheet.make(rows, [], settings, 'S', kind, None, old)
+            self.assertNotEqual(body, self.sheet.make(rows, [], settings, 'S', kind)[0])
+            if kind == 'dxf':
+                self.assertIn('Старый план'.encode('cp1251'), body)
+        self.sheet.MOST_OLD = 3
+        with self.assertRaisesRegex(ValueError, 'Too many lines of the old plan'):
+            self.sheet.build(rows, [], settings, 'S', old)
+
     def test_every_fourth_contour_is_thick_and_only_it_has_a_height(self):
         rows = [row(x, y, 134.6 + x / 20) for x in range(0, 81, 10) for y in range(0, 81, 10)]
         draw = self.sheet.build(rows, [], self.sheet.check({'labels': 'none'}), 'S')
