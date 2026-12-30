@@ -1,4 +1,10 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Box, IconButton, Link, Paper } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import Add from "@mui/icons-material/Add";
@@ -7,6 +13,7 @@ import FitScreen from "@mui/icons-material/FitScreen";
 import { getLocale, t } from "../i18n";
 import { Tile, useSquaresLeft } from "./Tile";
 import { Sign } from "./Kinds";
+import { Canvas } from "./Underlay";
 import { onto, pan, plan, tiles, zoom } from "../plan";
 
 const metres = (value, digits) =>
@@ -36,7 +43,11 @@ export function MapView({
   others = NONE,
   otherLines = NONE,
   otherNames = NONE,
-  track = NONE,
+  plans = NONE, // old plans under everything
+  planOpacity = 60,
+  ways = NONE, // of rovers: {items, heat, cell}
+  wayTone, // quality or time
+  only, // places to fit instead of the points
   bases = NONE,
   rovers = NONE,
   draft, // {ids, closed, tone}: a line under the hands
@@ -87,13 +98,18 @@ export function MapView({
     ...area,
     pad,
     bar: base?.link || overlays.length ? 100 : 0,
+    only,
   };
+  const been = useMemo(
+    () => ways.flatMap((w) => w.items.map(([, lat, lon]) => ({ lat, lon }))),
+    [ways],
+  );
   const shape = draft
     ? [{ ...draft, code: "", survey_id: 0, draft: true }]
     : NONE;
   const drawing = plan(
     flat(points),
-    track,
+    been,
     bases,
     [...lines, ...shape],
     frame,
@@ -293,6 +309,17 @@ export function MapView({
           ))}
         </Box>
       ))}
+      {drawing && (plans.length > 0 || ways.length > 0) && (
+        <Canvas
+          plans={plans}
+          ways={ways}
+          tone={wayTone}
+          frame={drawing.frame}
+          area={area}
+          light={light}
+          opacity={planOpacity}
+        />
+      )}
       {drawing && (
         <Box
           component="svg"
@@ -372,16 +399,6 @@ export function MapView({
                 {p.name}
               </text>
             ))}
-          {drawing.track.map((line, i) => (
-            <polyline
-              key={i}
-              points={line}
-              fill="none"
-              stroke={ink}
-              strokeOpacity="0.4"
-              strokeWidth="1.5"
-            />
-          ))}
           {drawing.lines.map((line, i) => (
             <g key={i} data-line={line.draft ? "draft" : line.code}>
               <Shape

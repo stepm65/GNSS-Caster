@@ -9,6 +9,7 @@ import tempfile
 from types import SimpleNamespace
 import time
 import unittest
+from unittest.mock import patch
 
 SOURCE = (Path(__file__).resolve().parents[1] / 'gnss-caster-install.sh').read_text(encoding='utf-8')
 
@@ -263,6 +264,62 @@ class RoverPointTests(unittest.TestCase):
         self.store.gone(1)
         self.assertEqual((self.store.points()[0]['name'], self.store.points()[0]['code']), ('2', 'fence'))
 
+    def test_every_rover_draws_its_own_line(self):
+        """Two crews on one object: what one begins does not catch the points of the other."""
+        for rover in (1, 2):
+            self.store.configure(rover, {'record': True, 'apart': 100000})
+        self.store.begin_survey('School')
+
+        def point(rover, north):
+            for _ in range(12):
+                self.store.take(rover, f'rover{rover}', 7, gga(north + random.gauss(0, .002)))
+                self.clock += 1
+            self.store.gone(rover)
+            return max(self.store.points(), key=lambda row: row['id'])
+
+        first, second = point(1, 0), point(2, 40)
+        self.assertEqual(first['survey_id'], second['survey_id'])
+        self.assertEqual(self.store.begin_line(first['id'], 'fence', 'Забор'), 'Забор')
+        self.assertEqual(self.store.begin_line(second['id'], 'fence', 'Забор'), 'Забор 2')
+        self.assertEqual([point(1, 5)['code'], point(2, 45)['code'], point(1, 10)['code']], ['Забор', 'Забор 2', 'Забор'])
+        number = first['survey_id']
+        self.assertEqual(self.store.survey(number)['now'], [('rover1', 'Забор'), ('rover2', 'Забор 2')])
+        self.store.change_survey(number, {'code': '', 'rover': 1})
+        self.assertEqual([point(1, 15)['code'], point(2, 50)['code']], ['', 'Забор 2'])
+        self.store.change_survey(number, {'code': 'road'})      # for everybody
+        self.assertEqual([point(1, 20)['code'], point(2, 55)['code']], ['road', 'road'])
+
+    def test_ways_tell_where_a_rover_stood_and_lost_its_solution(self):
+        """20 m in 20 s, five minutes on the spot, 10 m with a float solution, an hour of silence."""
+        rows, at = [], 1_800_000_000
+        for i in range(20):
+            rows.append((1, at + i, 53 + i / 111320, 83.0, 1, 4))
+        for i in range(6):
+            rows.append((1, at + 20 + 60 * i, 53 + 20 / 111320, 83.0, 1, 4))
+        for i in range(1, 11):
+            rows.append((1, at + 320 + i, 53 + (20 + i) / 111320, 83.0, 1, 5))
+        rows += [(1, at + 4000, 53 + 30 / 111320, 83.0, 1, 1), (2, at + 5, 53.0, 83.0, 1, 4)]
+        with self.store._database() as db:
+            db.executemany('INSERT INTO track VALUES (?,?,?,?,?,?)', rows)
+        ways = self.store.ways(at - 10, at + 9000)
+        self.assertEqual(sorted(ways), [1, 2])
+        way = ways[1]
+        self.assertEqual((way['seconds'], way['metres'], way['cell']), ({'fixed': 321, 'float': 9, 'other': 0}, 30, 2.0))
+        lat, lon, longest = way['heat'][-1]
+        self.assertAlmostEqual((lat - 53) * 111320, 20, delta=1.1)
+        self.assertGreaterEqual(longest, 300)
+        self.assertEqual(sum(item[2] for item in way['heat']), 330)
+        self.assertEqual({item[3] for item in way['items']}, {0, 1, 2})
+        self.assertEqual(list(self.store.ways(at, at + 9000, [2])), [2])
+        self.assertEqual(self.store.ways(at + 5000, at + 9000), {})
+        # A long way is thinned, but not where the solution was lost; squares grow instead of being cut.
+        store = type(self.store)
+        with patch.object(store, 'MAX_WAY', 6), patch.object(store, 'MAX_CELLS', 5):
+            way = self.store.ways(at, at + 9000, [1])[1]
+        self.assertLessEqual(len(way['items']), 6)
+        self.assertIn(1, {item[3] for item in way['items']})
+        self.assertEqual((way['cell'] > 2, sum(item[2] for item in way['heat'])), (True, 330))
+
     def test_lines_join_objects_and_near_points(self):
         self.put(('1', '', 100, 0), ('2', '', 110, 10), ('a', 'house', 120, 0), ('3', '', 130, 200), ('b', 'house', 140, 60),
                  ('4', '', 150, 210), ('c', 'house', 160, 30), ('p', 'tree', 170, 0), ('q', 'tree', 180, 9))
@@ -340,7 +397,7 @@ class RoverPointTests(unittest.TestCase):
                     self.ns['survey_lines'](self.store.points(), self.store.surveys(), far)}
         # Buttons of the bot: a tap begins, a second tap on the same point changes nothing.
         self.assertEqual([self.store.begin_line(ids[0], 'fence', 'Забор') for _ in range(2)], ['Забор', 'Забор'])
-        self.assertEqual(self.store.survey(a)['code'], 'Забор')
+        self.assertEqual((self.store.survey(a)['code'], self.store.survey(a)['now']), ('', [('r', 'Забор')]))
         self.store.go_on(ids[1], 'Забор')
         self.assertEqual(self.store.begin_line(ids[2], 'fence', 'Забор'), 'Забор 2')
         self.store.go_on(ids[3], 'Забор 2')

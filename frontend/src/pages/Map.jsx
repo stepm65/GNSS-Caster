@@ -22,6 +22,7 @@ import {
   Typography,
   useMediaQuery,
 } from "@mui/material";
+import { useTheme } from "@mui/material/styles";
 import NearMe from "@mui/icons-material/NearMeOutlined";
 import Polyline from "@mui/icons-material/Timeline";
 import Straighten from "@mui/icons-material/Straighten";
@@ -40,6 +41,8 @@ import { useAction, useResource } from "../hooks";
 import { measure } from "../plan";
 import { nearest } from "../cadastre";
 import { CadastreForm, borderName } from "./Cadastre";
+import { DrawingsForm } from "./Drawings";
+import { SOLUTIONS, TIMES, usePlans } from "./Underlay";
 import { Session } from "../session";
 import {
   Confirm,
@@ -93,6 +96,9 @@ const VIEW = {
   others: true,
   rovers: true,
   track: false,
+  tone: "quality", // of the way of a rover: quality or time
+  drawings: {}, // {id: false}: an old plan that is hidden
+  planOpacity: 60,
   bases: false,
   cadastre: true,
   nspd: {},
@@ -138,6 +144,27 @@ function useWhole() {
 }
 
 const NONE = [];
+/** The address of the ways: of a day or of the time the objects were measured. */
+function wayOf({ day, rover }, shown, rovers) {
+  let since, until, who;
+  if (day) {
+    const from = new Date(`${day}T00:00`);
+    if (Number.isNaN(from.getTime())) return null;
+    since = from.getTime() / 1000;
+    from.setDate(from.getDate() + 1);
+    until = from.getTime() / 1000 - 1;
+  } else {
+    if (!shown.length) return null;
+    since = Math.min(...shown.map((s) => s.started)) - 300;
+    until = Math.max(...shown.map((s) => s.ended)) + 300;
+    who = rovers
+      .filter((r) => shown.some((s) => s.rovers.includes(r.username)))
+      .map((r) => r.id);
+    if (!who.length) return null;
+  }
+  if (rover) who = [rover];
+  return `/api/rovers/ways?since=${since}&until=${until}${who ? `&rover=${who.join()}` : ""}`;
+}
 const signed = (v) => `${v >= 0 ? "+" : "−"}${metres(Math.abs(v), 2)}`;
 const near = (a, b) =>
   Math.hypot(
@@ -172,7 +199,9 @@ export default function SurveyMap() {
     [hidden, setHidden] = useState([]),
     [past, setPast] = useState([]),
     [form, setForm] = useState(""),
-    [anchor, setAnchor] = useState(null);
+    [anchor, setAnchor] = useState(null),
+    // Whose way to show: of the objects or of a day, of all rovers or of one.
+    [walk, setWalk] = useState({ day: "", rover: "" });
   const listed = list ?? (!small && !whole);
 
   const { shown, items } = survey,
@@ -203,19 +232,12 @@ export default function SurveyMap() {
         : null,
       60000,
     ),
-    walker =
-      view.track &&
-      rovers.find((r) => shown.some((s) => s.rovers.includes(r.username))),
-    track = useResource(
-      walker
-        ? `/api/rovers/${walker.id}/track?since=${Math.min(...shown.map((s) => s.started)) - 300}&until=${Math.max(...shown.map((s) => s.ended)) + 300}`
-        : null,
-      60000,
-    ),
+    track = useResource(view.track ? wayOf(walk, shown, rovers) : null, 60000),
     live = useResource(view.rovers ? "/api/rovers/live" : null, 3000),
     own = useResource("/api/rovers/map", 0),
     mapNspd = useResource("/api/rovers/map/nspd", 30000),
-    plans = useResource("/api/rovers/cadastre", 0);
+    plans = useResource("/api/rovers/cadastre", 0),
+    drawings = useResource("/api/rovers/drawings", 0);
 
   const every = data?.items || [],
     byId = useMemo(() => new Map(every.map((p) => [p.id, p])), [every]),
@@ -240,6 +262,18 @@ export default function SurveyMap() {
       0,
     ),
     parcels = (view.cadastre && borders.data?.items) || NONE;
+  // Only the plans that lie near the work are read.
+  const old = (drawings.data?.drawings || []).filter(
+      (p) => p.lat != null && (!around || near(p, around) < p.reach + 1500),
+    ),
+    sheets = usePlans(old.filter((p) => view.drawings?.[p.id] !== false)),
+    ways = (view.track && track.data?.items) || NONE,
+    only =
+      walk.day && ways.length
+        ? ways.flatMap((w) => w.items.map(([, lat, lon]) => ({ lat, lon })))
+        : !every.length && sheets.length
+          ? sheets.flatMap((s) => s.corners)
+          : undefined;
   const allLines = data?.lines || [];
   // A drawn line without some of its corners would be another line.
   const lines = allLines.filter(
@@ -691,7 +725,7 @@ export default function SurveyMap() {
         {t("Survey")}
       </Typography>
       <MapView
-        key={names}
+        key={`${names} ${view.track ? walk.day : ""}`}
         points={points}
         lines={
           view.lines
@@ -708,7 +742,11 @@ export default function SurveyMap() {
           lat: s.lat,
           lon: s.lon,
         }))}
-        track={walker ? track.data?.items : undefined}
+        plans={sheets}
+        planOpacity={view.planOpacity}
+        ways={ways}
+        wayTone={view.tone}
+        only={only}
         bases={view.bases ? data?.bases : undefined}
         rovers={
           view.rovers
@@ -776,7 +814,7 @@ export default function SurveyMap() {
         onOther={(id) => tool === "pick" && survey.setPicked([id])}
         onEmpty={() => tool === "pick" && setOpened(null)}
       />
-      {!points.length && (
+      {!points.length && !only && (
         <Typography
           color="text.secondary"
           sx={{
@@ -926,6 +964,13 @@ export default function SurveyMap() {
           onLink={() => setForm("link")}
           onNspd={() => setForm("nspd")}
           onCadastre={() => setForm("cadastre")}
+          drawings={old}
+          allDrawings={drawings.data?.drawings}
+          onDrawings={() => setForm("drawings")}
+          rovers={rovers}
+          walk={walk}
+          onWalk={(more) => setWalk({ ...walk, ...more })}
+          ways={track}
           onClose={() => setSheet("")}
           sx={{
             ...floating,
@@ -1418,6 +1463,18 @@ export default function SurveyMap() {
           onSystem={() => setForm("system")}
         />
       )}
+      {form === "drawings" && (
+        <DrawingsForm
+          data={drawings.data}
+          canEdit={canEdit}
+          onClose={() => setForm("")}
+          onChange={(id) => {
+            drawings.refresh();
+            if (id) setView({ drawings: { ...view.drawings, [id]: true } });
+          }}
+          onSystem={() => setForm("system")}
+        />
+      )}
       <Dialog
         open={form === "system"}
         onClose={() => setForm("")}
@@ -1849,6 +1906,13 @@ function LayersPanel({
   onLink,
   onNspd,
   onCadastre,
+  drawings,
+  allDrawings,
+  onDrawings,
+  rovers,
+  walk,
+  onWalk,
+  ways,
   onClose,
   sx,
 }) {
@@ -1928,6 +1992,51 @@ function LayersPanel({
             : t("Add Rosreestr boundaries")}
         </Button>
       </Box>
+      <Box sx={{ borderTop: 1, borderColor: "divider", mt: 1, pt: 1 }}>
+        {drawings.map((p) => (
+          <Stack
+            key={p.id}
+            component="label"
+            direction="row"
+            alignItems="center"
+            justifyContent="space-between"
+          >
+            <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
+              {p.name}
+            </Typography>
+            <Switch
+              size="small"
+              checked={view.drawings?.[p.id] !== false}
+              onChange={(e) =>
+                onView({
+                  drawings: { ...view.drawings, [p.id]: e.target.checked },
+                })
+              }
+            />
+          </Stack>
+        ))}
+        {drawings.some((p) => view.drawings?.[p.id] !== false) && (
+          <Stack direction="row" spacing={2} alignItems="center">
+            <Typography variant="body2">
+              {t("Visibility of old plans")}
+            </Typography>
+            <Slider
+              size="small"
+              min={20}
+              max={100}
+              step={10}
+              value={view.planOpacity}
+              aria-label={t("Visibility of old plans")}
+              onChange={(_, planOpacity) => onView({ planOpacity })}
+            />
+          </Stack>
+        )}
+        <Button size="small" variant="outlined" onClick={onDrawings}>
+          {allDrawings?.length
+            ? t("Old plans: {0}", [number(allDrawings.length)])
+            : t("Add an old plan (DWG, DXF)")}
+        </Button>
+      </Box>
       {(nspd?.referer || isAdmin) && (
         <Box sx={{ borderTop: 1, borderColor: "divider", mt: 1, pt: 1 }}>
           <Typography variant="body2" sx={{ fontWeight: 650, mb: 0.5 }}>
@@ -1991,7 +2100,159 @@ function LayersPanel({
           </Stack>
         ))}
       </Box>
+      {view.track && (
+        <Walk
+          view={view}
+          onView={onView}
+          rovers={rovers}
+          walk={walk}
+          onWalk={onWalk}
+          ways={ways}
+        />
+      )}
     </Paper>
+  );
+}
+
+const today = () => {
+  const now = new Date();
+  now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+  return now.toISOString().slice(0, 10);
+};
+const lasted = (seconds) =>
+  seconds < 60
+    ? t("{0} s", [number(Math.round(seconds))])
+    : seconds < 3600
+      ? t("{0} min", [number(Math.round(seconds / 60))])
+      : t("{0} h {1} min", [
+          number(Math.floor(seconds / 3600)),
+          number(Math.round((seconds % 3600) / 60)),
+        ]);
+
+/** Whose way is shown, what its colours mean and what it adds up to. */
+function Walk({ view, onView, rovers, walk, onWalk, ways }) {
+  const theme = useTheme(),
+    light = view.base !== "none" || theme.palette.mode === "light",
+    items = ways.data?.items || [],
+    group = useRef(null);
+  // The panel is long: what has just appeared must be seen.
+  useEffect(() => group.current.scrollIntoView({ block: "nearest" }), []);
+  const legend =
+    view.tone === "time"
+      ? TIMES.map(([until, day, night], i) => [
+          light ? day : night,
+          i === TIMES.length - 1
+            ? t("longer than {0}", [lasted(TIMES[i - 1][0])])
+            : t("up to {0}", [lasted(until)]),
+        ])
+      : [
+          [SOLUTIONS[2], "FIX"],
+          [SOLUTIONS[1], "FLOAT"],
+          [SOLUTIONS[0], t("without corrections")],
+        ];
+  const choice = (label, value, onChange, options) => (
+    <TextField
+      select
+      fullWidth
+      size="small"
+      label={t(label)}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      sx={{ mt: 1.25 }}
+    >
+      {options.map(([key, name]) => (
+        <MenuItem key={key} value={key}>
+          {name}
+        </MenuItem>
+      ))}
+    </TextField>
+  );
+  return (
+    <Box
+      ref={group}
+      role="group"
+      aria-label={t("Track of the rover")}
+      sx={{ borderTop: 1, borderColor: "divider", mt: 1, pt: 1 }}
+    >
+      <Typography variant="body2" sx={{ fontWeight: 650 }}>
+        {t("Track of the rover")}
+      </Typography>
+      {choice("Colour", view.tone, (tone) => onView({ tone }), [
+        ["quality", t("By the solution")],
+        ["time", t("By the time at a place")],
+      ])}
+      {choice(
+        "Time",
+        walk.day ? "day" : "object",
+        (value) => onWalk({ day: value === "day" ? today() : "" }),
+        [
+          ["object", t("While the object was measured")],
+          ["day", t("A chosen day")],
+        ],
+      )}
+      {walk.day && (
+        <TextField
+          type="date"
+          fullWidth
+          size="small"
+          label={t("Date")}
+          value={walk.day}
+          onChange={(e) => e.target.value && onWalk({ day: e.target.value })}
+          slotProps={{
+            inputLabel: { shrink: true },
+            htmlInput: { max: today() },
+          }}
+          sx={{ mt: 1.25 }}
+        />
+      )}
+      {rovers.length > 1 &&
+        choice(
+          "Rover",
+          walk.rover || "all",
+          (rover) => onWalk({ rover: rover === "all" ? "" : rover }),
+          [["all", t("All rovers")], ...rovers.map((r) => [r.id, r.username])],
+        )}
+      <Stack
+        direction="row"
+        flexWrap="wrap"
+        useFlexGap
+        sx={{ mt: 1.25, columnGap: 1.5, rowGap: 0.25 }}
+      >
+        {legend.map(([tone, name]) => (
+          <Stack key={name} direction="row" alignItems="center" spacing={0.75}>
+            <Box
+              sx={{ width: 11, height: 11, borderRadius: "50%", bgcolor: tone }}
+            />
+            <Typography variant="caption">{name}</Typography>
+          </Stack>
+        ))}
+      </Stack>
+      {items.map((way) => {
+        const { fixed, float, other } = way.seconds,
+          all = fixed + float + other;
+        return (
+          <Typography key={way.rover_id} variant="body2" sx={{ mt: 1 }}>
+            <b>{way.rover}</b>:{" "}
+            {[
+              lasted(all),
+              t("{0} m", [number(way.metres)]),
+              all && `FIX ${number(Math.round((100 * fixed) / all))} %`,
+            ]
+              .filter(Boolean)
+              .join(", ")}
+          </Typography>
+        );
+      })}
+      {!items.length && (
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+          {t(
+            ways.loading
+              ? "Loading…"
+              : "No track for this time. It is kept while the recording of points is on.",
+          )}
+        </Typography>
+      )}
+    </Box>
   );
 }
 

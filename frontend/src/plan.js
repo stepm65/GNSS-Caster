@@ -46,13 +46,14 @@ const most = (list) => list.reduce((a, b) => Math.max(a, b));
 
 export function plan(
   points,
-  track = [],
+  more = [], // places that must be seen as well
   bases = [],
   lines = [],
   seen = null,
   size = WIDE,
 ) {
-  const main = [...points, ...track],
+  // `only`: what to fit when it is not the points.
+  const main = size.only || [...points, ...more],
     [top, right, bottom, left] = size.pad || [0, 0, 0, 0];
   if (!main.length) return null;
   const origin = seen || main[0],
@@ -63,13 +64,14 @@ export function plan(
     east: (item.lon - origin.lon) * METRES * narrow,
   });
   const p = points.map(place),
-    way = track.map(place),
+    way = (size.only || more).map(place),
     all = bases.map(place);
   let near = all,
     middle = { n: 0, e: 0 },
     k = seen?.k;
   if (!seen) {
-    const work = box([...p, ...way]),
+    const wanted = size.only ? way : [...p, ...way],
+      work = box(wanted),
       reach = Math.max(work.n[1] - work.n[0], work.e[1] - work.e[0], 5);
     // A base a few kilometres away would squeeze the work into one dot.
     near = all.filter(
@@ -80,7 +82,7 @@ export function plan(
         ) <=
         reach * 3,
     );
-    const area = box([...p, ...way, ...near]);
+    const area = box([...wanted, ...near]);
     k = Math.min(
       Math.max(size.w - left - right - 2 * EDGE, 60) /
         Math.max(area.e[1] - area.e[0], 2),
@@ -98,12 +100,6 @@ export function plan(
     x: Math.round((size.w / 2 + (i.east - middle.e) * k) * 10) / 10,
     y: Math.round((size.h / 2 - (i.north - middle.n) * k) * 10) / 10,
   });
-  // The track is broken where the rover was silent for more than five minutes.
-  const ways = [];
-  way.map(draw).forEach((i, at, list) => {
-    if (!at || i.ts - list[at - 1].ts > 300) ways.push([]);
-    ways.at(-1).push(`${i.x},${i.y}`);
-  });
   const metres = step(size.w / 5 / k),
     drawn = p.map(draw),
     byId = new Map(drawn.map((i) => [i.id, i]));
@@ -118,7 +114,6 @@ export function plan(
     points: named(drawn, size),
     bases: near.map(draw),
     far: all.filter((b) => !near.includes(b)).map((b) => b.name),
-    track: ways.map((l) => l.join(" ")),
     lines: lines.map((line) => {
       const corners = line.ids.map((id) => byId.get(id)).filter(Boolean),
         ring = line.closed ? [...corners, corners[0]] : corners;

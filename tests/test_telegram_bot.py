@@ -20,7 +20,7 @@ ROVER = {
     'fix': {'quality': 4, 'satellites': 28, 'age': 1.0, 'hdop': 0.6}, 'problem': '', 'standing': None,
     'settings': {'record': False, 'pole': 2.0}}
 POINT = {
-    'id': 9, 'name': '15', 'code': 'a&b', 'started': 1_800_000_000, 'ended': 1_800_000_020, 'spread': 0.006, 'readings': 9, 'satellites': 28,
+    'id': 9, 'rover_id': 3, 'name': '15', 'code': 'a&b', 'started': 1_800_000_000, 'ended': 1_800_000_020, 'spread': 0.006, 'readings': 9, 'satellites': 28,
     'pole': 2.0, 'rover': 'r', 'survey_id': 4, 'lat': 53.1, 'lon': 83.2, 'x': 611222.2, 'y': 2333444.9, 'h': 136.5, 'distance': None, 'visit': None}
 
 
@@ -35,9 +35,9 @@ class BotTests(unittest.TestCase):
         notify._call = self.call
         notify._set_setting = self.save
         self.notify = notify
-        self.objects = [{'id': 4, 'name': 'Shed <1>', 'code': '', 'started': 1_800_000_000, 'ended': 1_800_000_900, 'points': 11,
+        self.objects = [{'id': 4, 'name': 'Shed <1>', 'code': '', 'now': [('r1', 'x<1>')], 'started': 1_800_000_000, 'ended': 1_800_000_900, 'points': 11,
                          'rovers': ['r'], 'distance': 120.0},
-                        {'id': 3, 'name': '', 'code': 'c', 'started': 1_800_000_000, 'ended': 1_800_000_900, 'points': 1, 'rovers': [], 'distance': None}]
+                        {'id': 3, 'name': '', 'code': 'c', 'now': [], 'started': 1_800_000_000, 'ended': 1_800_000_900, 'points': 1, 'rovers': [], 'distance': None}]
         self.survey = NS(live=lambda: [ROVER], points=lambda **asked: ([POINT], {}), count=lambda *since, **asked: 1,
                          surveys=lambda number=None, limit=9: [item for item in self.objects if number in (None, item['id'])][:limit],
                          begin=Mock(return_value=4), begin_from=Mock(return_value=4), change=Mock(return_value=True), set_code=Mock(), set_kind=Mock(), go_on=Mock(),
@@ -184,7 +184,7 @@ class BotTests(unittest.TestCase):
         self.survey.change.assert_called_once_with(4, {'name': 'Barn'})
         self.ask_and_say('code:9', 'fence')
         self.survey.set_code.assert_called_once_with([9], 'fence')
-        self.survey.change.assert_called_with(4, {'code': 'fence'})
+        self.survey.change.assert_called_with(4, {'code': 'fence', 'rover': 3})
         self.assertIn('object begun: House 12', str(self.journal.call_args_list))
         self.survey.begin.side_effect = ValueError
         self.assertIn('does not fit', str(self.ask_and_say('new', 'x' * 99)))
@@ -278,7 +278,7 @@ class BotTests(unittest.TestCase):
         self.survey.go_on.assert_called_once_with(9, 'a&b')
         self.tap('stop:9')
         self.survey.set_code.assert_not_called()
-        self.survey.change.assert_called_with(4, {'code': ''})
+        self.survey.change.assert_called_with(4, {'code': '', 'rover': 3})
         self.tap('stop:9:out')
         self.survey.set_code.assert_called_once_with([9], '')
         self.tap('kind:9')
