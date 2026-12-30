@@ -1845,5 +1845,18 @@
   "Too many points for contours: {0}": "Слишком много точек для горизонталей: {0}",
   "Too many contours: choose a larger interval": "Слишком много горизонталей: выберите больший шаг",
   "Invalid scale": "Масштаб должен быть от 1:50 до 1:50000",
-  "Invalid contour interval": "Шаг горизонталей должен быть от 0,05 до 100 м"
+  "Invalid contour interval": "Шаг горизонталей должен быть от 0,05 до 100 м",
+  "Font": "Шрифт",
+  "Font in DWG and DXF": "Шрифт в DWG и DXF",
+  "Its name in Windows. It must be installed where the drawing is opened.": "Название шрифта в Windows. Он должен быть установлен там, где открывают чертёж.",
+  "Font in PDF": "Шрифт в PDF",
+  "built-in": "встроенный",
+  "Load a TTF file": "Загрузить файл TTF",
+  "Font file for PDF": "Файл шрифта для PDF",
+  "Use the built-in one": "Вернуть встроенный",
+  "The font file is larger than 2 MB": "Файл шрифта больше 2 МБ",
+  "Font saved": "Шрифт сохранён",
+  "Font removed": "Шрифт убран",
+  "{0} changed the font of plans": "{0}: изменён шрифт топопланов",
+  "Invalid font: a TrueType file with Russian letters is needed": "Шрифт не подошёл: нужен файл TrueType (.ttf) с русскими буквами"
 }

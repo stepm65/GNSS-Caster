@@ -304,7 +304,7 @@ export function fixture(pathname) {
       system: {
         hostname: "caster.local",
         platform: "Linux",
-        version: "3.20.1",
+        version: "3.21.0",
       },
       resources: {
         cpu_percent: 12.8,
@@ -517,6 +517,7 @@ export function fixture(pathname) {
       settings: {
         scale: 500,
         format: "auto",
+        font: "D431",
         labels: "heights",
         contours: true,
         interval: 0,
@@ -540,6 +541,7 @@ export function fixture(pathname) {
       },
       scales: [200, 500, 1000, 2000, 5000],
       formats: ["A4", "A3", "A2", "A1", "A0"],
+      font: null,
     },
     "/api/rovers/kinds": JSON.parse(
       readFileSync(new URL("./kinds.json", import.meta.url)),
