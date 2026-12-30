@@ -169,6 +169,7 @@ export function serverMessage(message) {
       /^Second copy path "(.*)" does not exist - is the drive mounted\?$/,
       'Second copy path "{0}" does not exist - is the drive mounted?',
     ],
+    [/^Invalid line of a list: (.+)$/, "This line is not a point: {0}"],
     [
       /^Too many points for one file: (\d+)\. Choose a shorter period or one rover\.$/,
       "Too many points for one file: {0}. Choose a shorter period or one rover.",

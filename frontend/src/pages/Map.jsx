@@ -86,7 +86,7 @@ const pointFields = [
 ];
 const formats = [
   ["csv", "CSV"],
-  ["txt", "TXT for CAD"],
+  ["txt", "TXT for UniFix and CAD"],
   ["dxf", "DXF"],
   ["kml", "KML"],
   ["geojson", "GeoJSON"],
@@ -1705,6 +1705,17 @@ function PointCard({
         {p.distance != null && ` · ${t("{0} to the base", [far(p.distance)])}`}
       </Typography>
       {photos}
+      {flat && (
+        <Button
+          size="small"
+          variant="outlined"
+          fullWidth
+          href={`/stakeout?point=${p.id}`}
+          sx={{ mb: 1 }}
+        >
+          {t("Find on the ground")}
+        </Button>
+      )}
       {border && (
         <Typography variant="body2" sx={{ mb: 1.25 }}>
           {t(

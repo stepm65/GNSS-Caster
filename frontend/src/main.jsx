@@ -43,6 +43,7 @@ import {
 } from "@mui/material";
 import DashboardOutlined from "@mui/icons-material/DashboardOutlined";
 import MapOutlined from "@mui/icons-material/MapOutlined";
+import GpsFixed from "@mui/icons-material/GpsFixed";
 import CellTower from "@mui/icons-material/CellTower";
 import Route from "@mui/icons-material/Route";
 import HubOutlined from "@mui/icons-material/HubOutlined";
@@ -61,6 +62,7 @@ import { csrfToken } from "./api";
 import { Session } from "./session";
 import { Diagnostics, Rovers, Mountpoints, Rtcm } from "./pages/Core";
 const Survey = lazy(() => import("./pages/Map"));
+const Stakeout = lazy(() => import("./pages/Stakeout"));
 const Stations = lazy(() => import("./pages/Stations"));
 const System = lazy(() => import("./pages/System"));
 const Journal = lazy(() => import("./pages/Journal"));
@@ -76,6 +78,7 @@ const navigation = [
     [
       ["Overview", "/dashboard", DashboardOutlined],
       ["Survey", "/survey", MapOutlined],
+      ["Set out", "/stakeout", GpsFixed],
       ["Base stations", "/base_stations", CellTower],
       ["Rovers", "/rovers", Route],
       ["Mountpoints", "/mountpoints", HubOutlined],
@@ -110,6 +113,7 @@ function Content() {
   if (path === "/dashboard" || path === "/") return <Dashboard />;
   if (path.startsWith("/base_stations")) return <Stations />;
   if (path === "/survey") return <Survey />;
+  if (path === "/stakeout") return <Stakeout />;
   if (path === "/setup") return <Setup />;
   if (path === "/diagnostics") return <Diagnostics />;
   if (path === "/rovers") return <Rovers />;

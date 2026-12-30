@@ -42,7 +42,8 @@ class BotTests(unittest.TestCase):
                          surveys=lambda number=None, limit=9: [item for item in self.objects if number in (None, item['id'])][:limit],
                          begin=Mock(return_value=4), begin_from=Mock(return_value=4), change=Mock(return_value=True), set_code=Mock(), set_kind=Mock(), go_on=Mock(),
                          begin_line=Mock(return_value='Fence 2'), lines_of=lambda i: [('a&b', 9), ('Wall', 8)], point=lambda i: (POINT if i == 9 else None, {}),
-                         configure=Mock(return_value={'pole': 2.086}), rename=Mock(), file=Mock(), photo=Mock(return_value=1), drop=Mock(return_value=True), bring_back=Mock(return_value=True), rest=Mock(return_value=True), resume=Mock(return_value=1500), day=lambda since, until: self.day)
+                         configure=Mock(return_value={'pole': 2.086}), rename=Mock(), file=Mock(), targets=lambda: self.lists, seek=lambda key: self.targets.get(key), photo=Mock(return_value=1), drop=Mock(return_value=True), bring_back=Mock(return_value=True), rest=Mock(return_value=True), resume=Mock(return_value=1500), day=lambda since, until: self.day)
+        self.lists, self.targets = [], {}
         self.day = {'points': 12, 'rovers': [{'rover': 'r <1>', 'first': 1_800_000_000, 'last': 1_800_020_000, 'points': 12, 'seconds': 14400, 'fixed': 13900, 'metres': 5320}],
                     'objects': [{**self.objects[0], 'today': 11, 'drawn': 2}, {**self.objects[1], 'today': 1, 'drawn': 0}]}
         app = ModuleType('app')
@@ -52,9 +53,11 @@ class BotTests(unittest.TestCase):
         ntrip.__path__ = []
         points = ModuleType('app.ntrip.points')
         exec(compile(SOURCE.split("cat > $APP/ntrip/points.py << 'EOF'\n", 1)[1].split('\nEOF\n', 1)[0], 'points.py', 'exec'), points.__dict__)
+        stakeout = ModuleType('app.ntrip.stakeout')
+        exec(compile(SOURCE.split("cat > $APP/ntrip/stakeout.py << 'EOF'\n", 1)[1].split('\nEOF\n', 1)[0], 'stakeout.py', 'exec'), stakeout.__dict__)
         self.journal = Mock()
         fakes = {
-            'app': app, 'app.ntrip': ntrip, 'app.ntrip.points': points, 'app.notify': notify, 'app.geo': app.geo, 'app.version': NS(__version__='9.9.9'),
+            'app.ntrip.stakeout': stakeout, 'app': app, 'app.ntrip': ntrip, 'app.ntrip.points': points, 'app.notify': notify, 'app.geo': app.geo, 'app.version': NS(__version__='9.9.9'),
             'app.bluetooth': NS(), 'app.bluetooth.core': NS(bluetooth_manager=NS(
                 get_readiness=lambda: {'ready': True, 'stations': [{'name': 'B', 'ready': True, 'satellites': 32, 'issues': []}], 'issues': []},
                 get_status=lambda: {'stations': []})),
@@ -305,6 +308,74 @@ class BotTests(unittest.TestCase):
         self.assertEqual([[button['callback_data'] for button in line] for line in shown[1:]],
                          [['line:9', 'kind:9', 'name:9'], ['photo:9', 'drop:9'], ['from:9']])
         self.assertEqual(len(buttons('9' + hint({**row, 'code': '', 'former': None}), True)), 3)
+
+    def test_the_bot_leads_to_a_point(self):
+        self.settings.update(chat_id='-6', crew=True)
+        self.answers['getChatMember'] = {'ok': True, 'result': {'status': 'member'}}
+        self.answers['sendMessage'] = {'ok': True, 'result': {'message_id': 70}}
+        tap = lambda path, person=9: self.tap(path, 'group', person, -6)
+        self.assertIn('no points of a project', str(tap('stake')))
+        done = {'name': '9', 'dx': 0.012, 'dy': -0.004, 'dh': None}
+        self.lists = [{'id': 1, 'name': 'Other', 'same': False, 'targets': []},
+                      {'id': 2, 'name': 'House <1>', 'same': True, 'targets': [
+                          {'id': 5, 'name': 'A1', 'x': 1.0, 'y': 2.0, 'h': None, 'done': done}, {'id': 6, 'name': 'far', 'x': 1501.0, 'y': 2.0, 'h': 2.0, 'done': None},
+                          {'id': 7, 'name': 'near', 'x': 3.0, 'y': 2.0, 'h': 2.0, 'done': None}]}]
+        shown = json.loads(tap('stake')[-1][1]['reply_markup'])['inline_keyboard']
+        self.assertEqual([key['text'] for key in shown[0]], ['near · 2.00 m', 'far · 1.5 km', '✅ A1'])
+        # ROVER stands at 1, 2, its height is 3 with a pole of 2.
+        self.targets = {'t7': {'name': 'near', 'x': 3.0, 'y': 2.0, 'h': 2.0}, 'p9': {'name': '15', 'x': 1.01, 'y': 2.0, 'h': 1.0}}
+        self.assertIn('not found', str(tap('seek:t6')))
+        sent = tap('seek:t7')[0][1]
+        self.assertIn('⬆️ <b>2.00 m</b> north', sent['text'])
+        self.assertIn('fill up 1.00 m', sent['text'])
+        self.assertIn('halt', sent['reply_markup'])
+        now, moved = time.monotonic(), dict(ROVER)
+        self.survey.live = lambda: [moved]
+        renew = lambda at: (self.calls.clear(), self.bot.lead(at), [params['text'] for method, params in self.calls if method == 'editMessageText'])[2]
+        self.assertEqual(renew(now), [])            # too early
+        self.assertEqual(renew(now + 5), [])        # nothing has changed
+        moved['x'] = 2.99
+        self.assertIn('On the spot</b>, 1.0 cm', renew(now + 10)[0])
+        moved.update(y=2.5, fix={**ROVER['fix'], 'quality': 5}, interval=5)
+        text, = renew(now + 15)
+        self.assertIn('⬅️ <b>0.50 m</b> west', text)
+        self.assertIn('No FIX', text)
+        self.assertIn('every 5 s', text)
+        # Telegram asks to wait.
+        moved['y'] = 3.0
+        self.answers['editMessageText'] = {'ok': False, 'error_code': 429, 'parameters': {'retry_after': 30}}
+        self.assertEqual(len(renew(now + 20)), 1)
+        self.assertEqual(renew(now + 40), [])
+        del self.answers['editMessageText']
+        self.assertEqual(len(renew(now + 55)), 1)
+        # Another person does not stop it, the same one does.
+        self.assertIn('another person', str(tap('halt', 8)))
+        self.assertIn('Stopped', str(tap('halt')))
+        moved['y'] = 4.0
+        self.assertEqual(renew(now + 70), [])
+        # A point that was measured before; it ends by itself.
+        tap('seek:p9')
+        self.assertIn('Stopped after', renew(time.monotonic() + 1300)[0])
+        self.assertEqual(self.bot.guides, {})
+        # A deleted message is left alone.
+        tap('seek:p9')
+        moved['y'] = 9.0
+        self.answers['editMessageText'] = {'ok': False, 'error_code': 400, 'description': 'message to edit not found'}
+        renew(time.monotonic() + 10)
+        self.assertEqual(self.bot.guides, {})
+        # Two rovers: whose way is it?
+        self.survey.live = lambda: [moved, {**moved, 'rover_id': 4, 'rover': 'second'}]
+        self.assertIn('seek:p9:4', str(tap('seek:p9')))
+        self.assertEqual(self.bot.guides, {})
+        self.assertIn('second', str(tap('seek:p9:4')))
+        self.survey.live = lambda: []
+        self.assertIn('No rover', str(tap('seek:p9')))
+
+    def test_a_point_on_a_target_tells_its_difference(self):
+        target = {'name': 'A1', 'dx': 0.012, 'dy': -0.004, 'dh': 0.02}
+        for more, words in (({}, 'Вынос A1: разница X +1.2, Y -0.4, H +2.0 см'), ({'dh': None}, 'Вынос A1: разница X +1.2, Y -0.4 см')):
+            message = self.ns['point_message']({**POINT, 'target': {**target, **more}})
+            self.assertIn(words, self.notify.translate_bot(message.partition('\n#point')[0], 'ru'))
 
     def test_a_photo_is_an_answer_to_a_point(self):
         self.settings.update(chat_id='6', crew=True, token='77:x')

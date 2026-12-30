@@ -474,6 +474,39 @@ export function fixture(pathname) {
       },
     ],
     "/api/rovers/cadastre": { plans: [], flat: true, system: "МСК-22, зона 2" },
+    "/api/rovers/targets": {
+      flat: true,
+      title: "МСК-22, зона 2",
+      lists: [
+        {
+          id: 3,
+          name: "House",
+          system: "msk22-2",
+          same: true,
+          loaded: now - 3600,
+          targets: [
+            { id: 11, name: "A1", x: 602012.0, y: 2388020.0, h: 135.2 },
+            {
+              id: 12,
+              name: "A2",
+              x: 602030.0,
+              y: 2388020.0,
+              h: null,
+              done: {
+                point: 4,
+                name: "7",
+                rover: "rover1",
+                started: now,
+                away: 0.013,
+                dx: 0.012,
+                dy: -0.004,
+                dh: null,
+              },
+            },
+          ],
+        },
+      ],
+    },
     "/api/rovers/drawings": {
       drawings: [],
       flat: true,
