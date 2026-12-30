@@ -203,6 +203,18 @@ export function SheetForm({ query, object, canEdit, onClose }) {
               }
               label={t("Draw contours")}
             />
+            <FormControlLabel
+              sx={{ mb: 1 }}
+              control={
+                <Switch
+                  checked={Boolean(value.legend)}
+                  onChange={(event) =>
+                    setValue({ ...value, legend: event.target.checked })
+                  }
+                />
+              }
+              label={t("Table of signs on the sheet")}
+            />
             {value.contours && (
               <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
                 {t(

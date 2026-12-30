@@ -112,6 +112,11 @@ const groups = [
         label: "Field crew in the notification chat",
         help: "Everyone in the notification chat may begin objects, name points and lines and download files. The rest stays with the administrator.",
       }),
+      field("telegram_people", "multiline", {
+        label: "Who of the crew may press the buttons",
+        wide: true,
+        help: "One person in a line: the number in Telegram and a name. An empty list means everyone in the chat. Administrators of the group always may.",
+      }),
       ...[
         "station_up",
         "station_down",
@@ -134,6 +139,15 @@ const groups = [
       field("notify_point", "boolean", {
         label: "Point recorded",
         help: "Works only with points allowed in the bot. The coordinates go to the notification chat.",
+      }),
+      field("notify_shift", "boolean", {
+        label: "Report of the day",
+        help: "Rovers, objects, points and the part of FIX. It comes only after a day when something was measured, and only with points allowed in the bot.",
+      }),
+      field("telegram_shift_hour", "number", {
+        label: "The hour of the report of the day",
+        min: 0,
+        max: 23,
       }),
       field("notify_journal", "boolean", { label: "Other errors" }),
     ],
@@ -260,6 +274,19 @@ function SettingsForm({ group, settings, onSaved }) {
           onChange={setValue}
           disabled={!isAdmin || action.busy}
         />
+        {isAdmin && value.telegram_crew === true && (
+          <SeenPeople
+            value={value.telegram_people || ""}
+            onAdd={(line) =>
+              setValue({
+                ...value,
+                telegram_people: [value.telegram_people, line]
+                  .filter(Boolean)
+                  .join("\n"),
+              })
+            }
+          />
+        )}
         <Stack
           direction="row"
           spacing={2}
@@ -298,6 +325,40 @@ function SettingsForm({ group, settings, onSaved }) {
       {group.name === "Notifications" && isAdmin && <NotificationDelivery />}
       {group.name === "Monitoring" && <Heartbeat onChanged={onSaved} />}
     </Panel>
+  );
+}
+/** A person does not know the own number in Telegram, but the bot does. */
+function SeenPeople({ value, onAdd }) {
+  const resource = useResource("/api/system/notify/people", 15000),
+    listed = value.split("\n").map((line) => line.trim().split(/\s+/)[0]),
+    people = (resource.data?.items || []).filter((p) => !listed.includes(p.id));
+  return (
+    <Box sx={{ mt: 2 }}>
+      <Typography variant="body2" color="text.secondary">
+        {people.length
+          ? t("Lately pressed the buttons in the chat. Add those who may:")
+          : t(
+              "To add a person, ask to press any button of the bot in the chat: the name appears here.",
+            )}
+      </Typography>
+      <Stack
+        direction="row"
+        useFlexGap
+        spacing={1}
+        sx={{ mt: 1, flexWrap: "wrap" }}
+      >
+        {people.map((p) => (
+          <Button
+            key={p.id}
+            size="small"
+            variant="outlined"
+            onClick={() => onAdd(`${p.id} ${p.name}`)}
+          >
+            {t("Add {0}", [p.name || p.id])}
+          </Button>
+        ))}
+      </Stack>
+    </Box>
   );
 }
 function Heartbeat({ onChanged }) {

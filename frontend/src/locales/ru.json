@@ -1900,5 +1900,16 @@
   "For example: top of the pipe, KK-4, depth 2.5.": "Например: верх трубы, КК-4, гл. 2,5.",
   "Diameter, material, depth": "Диаметр, материал, глубина",
   "d-110 PE, -1.8": "d-110 ПЭ, -1,8",
-  "Caption": "Подпись"
+  "Caption": "Подпись",
+  "Table of signs on the sheet": "Таблица условных обозначений на листе",
+  "Who of the crew may press the buttons": "Кому из бригады можно нажимать кнопки",
+  "One person in a line: the number in Telegram and a name. An empty list means everyone in the chat. Administrators of the group always may.": "По одному человеку в строке: номер в Telegram и имя. Пустой список значит «всем в чате». Администраторам группы можно всегда.",
+  "Report of the day": "Отчёт за день",
+  "Rovers, objects, points and the part of FIX. It comes only after a day when something was measured, and only with points allowed in the bot.": "Роверы, объекты, точки и доля FIX. Приходит, только если за день что-то сняли и точки в боте разрешены.",
+  "The hour of the report of the day": "В котором часу присылать отчёт за день",
+  "Lately pressed the buttons in the chat. Add those who may:": "Недавно нажимали кнопки в чате. Добавьте тех, кому можно:",
+  "To add a person, ask to press any button of the bot in the chat: the name appears here.": "Чтобы добавить человека, попросите его нажать любую кнопку бота в чате: имя появится здесь.",
+  "Add {0}": "Добавить: {0}",
+  "Every line must begin with the number of a person in Telegram, then a name": "Каждая строка должна начинаться с номера человека в Telegram, потом имя",
+  "The hour of the report must be between 0 and 23": "Час отчёта должен быть от 0 до 23"
 }

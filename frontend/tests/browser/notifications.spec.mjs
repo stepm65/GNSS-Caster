@@ -77,3 +77,29 @@ test("unavailable notification storage is an error, not successful delivery", as
     ),
   ).toBeVisible();
 });
+
+test("people of the crew are chosen from those who pressed the buttons", async ({
+  page,
+}) => {
+  let sent;
+  await page.route("**/api/system/settings/update", (route) => {
+    sent = route.request().postDataJSON();
+    return route.fulfill({ json: { message: "Settings saved" } });
+  });
+  await page.goto("/system_configuration");
+  await page.getByRole("tab", { name: "Notifications", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Add ivan" })).toHaveCount(0);
+  await page.getByLabel("Field crew in the notification chat").click();
+  await page.getByRole("button", { name: "Add ivan" }).click();
+  await expect(page.getByRole("button", { name: "Add ivan" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Add petr" }).click();
+  await page.getByLabel("The hour of the report of the day").fill("18");
+  await page.getByRole("button", { name: "Save notifications" }).click();
+  await expect
+    .poll(() => sent)
+    .toEqual({
+      telegram_crew: true,
+      telegram_people: "111 ivan\n222 petr",
+      telegram_shift_hour: 18,
+    });
+});

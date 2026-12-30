@@ -151,6 +151,10 @@ export const settings = {
   telegram_commands_enabled: setting(false),
   telegram_send_backup: setting(true),
   telegram_points: setting(false),
+  telegram_crew: setting(false),
+  telegram_people: setting(""),
+  telegram_shift_hour: setting(20),
+  notify_shift: setting(true),
   notify_station_up: setting(true),
   notify_station_down: setting(true),
   notify_station_error: setting(true),
@@ -304,7 +308,7 @@ export function fixture(pathname) {
       system: {
         hostname: "caster.local",
         platform: "Linux",
-        version: "3.23.0",
+        version: "3.24.0",
       },
       resources: {
         cpu_percent: 12.8,
@@ -476,6 +480,12 @@ export function fixture(pathname) {
       system: "msk22-2",
       title: "МСК-22, зона 2",
     },
+    "/api/system/notify/people": {
+      items: [
+        { id: "111", name: "ivan", at: now },
+        { id: "222", name: "petr", at: now },
+      ],
+    },
     "/api/rovers/map": { url: "", credit: "", referer: "" },
     "/api/rovers/map/nspd": { referer: "", layers: [] },
     "/api/rovers/live": {
@@ -526,6 +536,7 @@ export function fixture(pathname) {
         font: "D431",
         labels: "heights",
         contours: true,
+        legend: false,
         interval: 0,
         title: "Топографический план",
         object: "",
