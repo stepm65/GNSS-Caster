@@ -439,9 +439,9 @@ test("a plan is made on a sheet with a stamp", async ({ page }) => {
   await form.getByRole("combobox", { name: /^Scale/ }).click();
   await page.getByRole("option", { name: "1:1000", exact: true }).click();
   await form.getByRole("textbox", { name: "Surname 5" }).fill("Петров");
-  const file = page.waitForEvent("download");
+  const download = page.waitForEvent("download");
   await form.getByRole("button", { name: "Download PDF" }).click();
-  expect((await file).suggestedFilename()).toBe("plan_1-1000.pdf");
+  expect((await download).suggestedFilename()).toBe("plan_1-1000.pdf");
   await expect(form.getByText(/Labels without room: 3/)).toBeVisible();
   const settings = JSON.parse(asked.at(-1).get("settings"));
   expect(settings).toMatchObject({ scale: 1000, format: "A4", interval: 0 });
@@ -455,6 +455,43 @@ test("a plan is made on a sheet with a stamp", async ({ page }) => {
   await form.getByRole("button", { name: "Download DXF" }).click();
   await expect.poll(() => asked.at(-1).get("format")).toBe("dxf");
   expect(JSON.parse(asked.at(-1).get("settings")).scale).toBe(750);
+  await form.getByRole("button", { name: "Download DWG" }).click();
+  await expect.poll(() => asked.at(-1).get("format")).toBe("dwg");
+  expect(JSON.parse(asked.at(-1).get("settings")).font).toBe("D431");
+  // A font of one's own for PDF, and back.
+  const fonts = [];
+  await page.route("**/api/rovers/sheet/font", (route) => {
+    const size = route.request().postDataBuffer()?.length || 0;
+    fonts.push(size);
+    return route.fulfill(
+      size === 3
+        ? {
+            status: 400,
+            json: {
+              error:
+                "Invalid font: a TrueType file with Russian letters is needed",
+            },
+          }
+        : {
+            json: {
+              message: size ? "Font saved" : "Font removed",
+              font: size ? "D431" : null,
+            },
+          },
+    );
+  });
+  const file = (buffer) => ({ name: "a.ttf", mimeType: "font/ttf", buffer });
+  await form
+    .locator('input[type="file"]')
+    .setInputFiles(file(Buffer.from("bad")));
+  await expect(form.getByText(/with Russian letters/)).toBeVisible();
+  await form
+    .locator('input[type="file"]')
+    .setInputFiles(file(Buffer.alloc(50)));
+  await expect(form.getByText("Font in PDF: D431")).toBeVisible();
+  await form.getByRole("button", { name: "Use the built-in one" }).click();
+  await expect(form.getByText("Font in PDF: built-in")).toBeVisible();
+  expect(fonts).toEqual([3, 50, 0]);
 });
 
 test("lines and points know what they are", async ({ page }) => {

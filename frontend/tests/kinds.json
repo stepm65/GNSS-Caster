@@ -13,6 +13,30 @@
       "closed": false
     },
     {
+      "key": "fence_metal",
+      "en": "Metal fence",
+      "ru": "Забор металлический",
+      "tone": [
+        "#9a3412",
+        "#fb923c"
+      ],
+      "dash": null,
+      "letter": "",
+      "closed": false
+    },
+    {
+      "key": "fence_stone",
+      "en": "Stone or concrete fence",
+      "ru": "Забор каменный",
+      "tone": [
+        "#9a3412",
+        "#fb923c"
+      ],
+      "dash": null,
+      "letter": "",
+      "closed": false
+    },
+    {
       "key": "building",
       "en": "Building",
       "ru": "Здание",
@@ -32,7 +56,10 @@
         "#1d4ed8",
         "#60a5fa"
       ],
-      "dash": null,
+      "dash": [
+        2,
+        1
+      ],
       "letter": "В",
       "closed": false
     },
@@ -44,7 +71,10 @@
         "#78350f",
         "#d6a77a"
       ],
-      "dash": null,
+      "dash": [
+        2,
+        1
+      ],
       "letter": "К",
       "closed": false
     },
@@ -56,7 +86,10 @@
         "#0e7490",
         "#22d3ee"
       ],
-      "dash": null,
+      "dash": [
+        2,
+        1
+      ],
       "letter": "Кл",
       "closed": false
     },
@@ -68,7 +101,10 @@
         "#a16207",
         "#fde047"
       ],
-      "dash": null,
+      "dash": [
+        2,
+        1
+      ],
       "letter": "Г",
       "closed": false
     },
@@ -80,7 +116,10 @@
         "#a21caf",
         "#f0abfc"
       ],
-      "dash": null,
+      "dash": [
+        2,
+        1
+      ],
       "letter": "Т",
       "closed": false
     },
@@ -93,10 +132,10 @@
         "#f87171"
       ],
       "dash": [
-        3,
-        1.5
+        2,
+        1
       ],
-      "letter": "Э",
+      "letter": "W",
       "closed": false
     },
     {
@@ -108,8 +147,8 @@
         "#4ade80"
       ],
       "dash": [
-        3,
-        1.5
+        2,
+        1
       ],
       "letter": "С",
       "closed": false
@@ -123,7 +162,7 @@
         "#fda4af"
       ],
       "dash": null,
-      "letter": "",
+      "letter": "ВЛ",
       "closed": false
     },
     {

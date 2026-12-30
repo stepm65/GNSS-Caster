@@ -2545,6 +2545,10 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
+## Empty DWG drawing
+
+The installer holds an empty DWG drawing (the standard tables only) that GNU LibreDWG wrote on the developer's computer; DWG files of the caster are checked against it. No code of LibreDWG is included, installed or run by the caster.
+
 ## PT Sans Narrow (ParaType)
 
 License: OFL-1.1. Letters of a plan (Latin, Cyrillic, digits) are embedded in the installer (`app/ntrip/sheet.py`) and in the PDF files it makes, as a reduced font named "Survey Narrow".

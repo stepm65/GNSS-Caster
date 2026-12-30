@@ -13,7 +13,7 @@ import {
   Typography,
 } from "@mui/material";
 import { serverMessage, t } from "../i18n";
-import { api } from "../api";
+import { api, csrfToken } from "../api";
 import { useAction, useResource } from "../hooks";
 import { Notice, number } from "../components";
 
@@ -31,10 +31,12 @@ export function SheetForm({ query, object, canEdit, onClose }) {
   const saved = useResource("/api/rovers/sheet", 0),
     action = useAction();
   const [value, setValue] = useState(null),
-    [own, setOwn] = useState(false);
+    [own, setOwn] = useState(false),
+    [font, setFont] = useState(null);
   useEffect(() => {
     if (!saved.data || value) return;
     setValue({ ...saved.data.settings, object });
+    setFont(saved.data.font);
     setOwn(!saved.data.scales.includes(saved.data.settings.scale));
   }, [saved.data]);
 
@@ -57,7 +59,7 @@ export function SheetForm({ query, object, canEdit, onClose }) {
         { credentials: "same-origin", cache: "no-store" },
       );
       if (
-        !/pdf|dxf/.test(response.headers.get("content-type") || "") ||
+        !/pdf|dxf|dwg/.test(response.headers.get("content-type") || "") ||
         !response.ok
       ) {
         const answer = await response.json().catch(() => ({}));
@@ -82,6 +84,27 @@ export function SheetForm({ query, object, canEdit, onClose }) {
             )
           : t("The file is ready"),
       };
+    });
+  /** A font file for PDF, or nothing to go back to the built-in one. */
+  const giveFont = (file) =>
+    action.run(async () => {
+      if (file && file.size > 2_000_000)
+        throw new Error(t("The font file is larger than 2 MB"));
+      const response = await fetch("/api/rovers/sheet/font", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/octet-stream",
+          "X-CSRF-Token": csrfToken(),
+        },
+        body: file || "",
+      });
+      const answer = await response.json().catch(() => ({}));
+      if (!response.ok)
+        throw new Error(serverMessage(answer.error || "Request failed"));
+      setFont(answer.font);
+      return { message: answer.message };
     });
   const row = {
     display: "grid",
@@ -188,6 +211,59 @@ export function SheetForm({ query, object, canEdit, onClose }) {
               </Typography>
             )}
             <Typography variant="h6" component="h3" sx={{ mb: 1.5 }}>
+              {t("Font")}
+            </Typography>
+            <Box
+              sx={{
+                ...row,
+                gridTemplateColumns: { sm: "1fr 1fr" },
+                alignItems: "start",
+              }}
+            >
+              {field("font", "Font in DWG and DXF", {
+                helperText: t(
+                  "Its name in Windows. It must be installed where the drawing is opened.",
+                ),
+              })}
+              <Box>
+                <Typography variant="body2" sx={{ mb: 0.75 }}>
+                  {t("Font in PDF")}: {font || t("built-in")}
+                </Typography>
+                {canEdit && (
+                  <Box sx={{ display: "flex", gap: 1 }}>
+                    <Button
+                      component="label"
+                      size="small"
+                      variant="outlined"
+                      disabled={action.busy}
+                    >
+                      {t("Load a TTF file")}
+                      <input
+                        hidden
+                        type="file"
+                        accept=".ttf"
+                        aria-label={t("Font file for PDF")}
+                        onChange={(event) => {
+                          const file = event.target.files[0];
+                          event.target.value = "";
+                          if (file) giveFont(file);
+                        }}
+                      />
+                    </Button>
+                    {font && (
+                      <Button
+                        size="small"
+                        disabled={action.busy}
+                        onClick={() => giveFont(null)}
+                      >
+                        {t("Use the built-in one")}
+                      </Button>
+                    )}
+                  </Box>
+                )}
+              </Box>
+            </Box>
+            <Typography variant="h6" component="h3" sx={{ mb: 1.5 }}>
               {t("Stamp")}
             </Typography>
             <Box sx={{ ...row, gridTemplateColumns: { sm: "1fr 1fr" } }}>
@@ -246,13 +322,16 @@ export function SheetForm({ query, object, canEdit, onClose }) {
         <Button onClick={onClose} disabled={action.busy}>
           {t("Close")}
         </Button>
-        <Button
-          variant="outlined"
-          disabled={!value || action.busy}
-          onClick={() => take("dxf")}
-        >
-          {t("Download {0}", ["DXF"])}
-        </Button>
+        {["dxf", "dwg"].map((format) => (
+          <Button
+            key={format}
+            variant="outlined"
+            disabled={!value || action.busy}
+            onClick={() => take(format)}
+          >
+            {t("Download {0}", [format.toUpperCase()])}
+          </Button>
+        ))}
         <Button
           variant="contained"
           disabled={!value || action.busy}

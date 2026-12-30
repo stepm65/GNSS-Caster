@@ -149,6 +149,121 @@ class SheetTests(unittest.TestCase):
         water = [line for line in plan.modelspace().query('LWPOLYLINE[layer=="Водопровод"]')]
         self.assertEqual([len(line) for line in water], [4])
 
+    def records(self, data):
+        """{handle: (kind, record)} of a DWG; every check sum is counted anew by plain rules."""
+        def crc(part, value=0xC0C1):
+            for byte in part:
+                value ^= byte
+                for _ in range(8):
+                    value = value >> 1 ^ 0xA001 if value & 1 else value >> 1
+            return value
+        little = lambda at, size: int.from_bytes(data[at:at + size], 'little')
+        self.assertEqual(data[:6], b'AC1015')
+        self.assertEqual(crc(data[:0x4f], 0) ^ 0x8461, little(0x4f, 2))
+        places = {data[at]: (little(at + 1, 4), little(at + 5, 4)) for at in range(0x19, 0x19 + 54, 9)}
+        head, size = places[0]
+        self.assertEqual(crc(data[head + 16:head + size - 18]), little(head + size - 18, 2))
+        self.assertEqual(sum(places[5]), len(data))
+        at, result = places[2][0], {}
+        while True:
+            length = int.from_bytes(data[at:at + 2], 'big')
+            self.assertEqual(crc(data[at:at + length]), int.from_bytes(data[at + length:at + length + 2], 'big'))
+            if length == 2:
+                self.assertEqual(at + 4, sum(places[2]))
+                return result
+            self.assertLessEqual(length, 2040)
+            spot, stop, number, offset = at + 2, at + length, 0, 0
+            while spot < stop:
+                for signed in (False, True):
+                    value = shift = 0
+                    while data[spot] & 128:
+                        value, shift, spot = value | (data[spot] & 127) << shift, shift + 7, spot + 1
+                    last = data[spot]
+                    value |= (last & 63 if signed else last) << shift
+                    spot += 1
+                    if signed:
+                        offset += -value if last & 64 else value
+                    else:
+                        number += value
+                long, skip = little(offset, 2), 2
+                if long & 0x8000:
+                    long, skip = long & 0x7fff | little(offset + 2, 2) << 15, 4
+                body = data[offset + skip:offset + skip + long]
+                self.assertEqual(crc(data[offset:offset + skip + long]), little(offset + skip + long, 2))
+                # Kinds above 255 are the classes of the empty drawing: they take two bytes.
+                result[number] = (body[0] & 63) << 2 | body[1] >> 6 if body[0] >> 6 == 1 else 500, body
+            at += length + 2
+
+    def test_dwg_is_whole_and_holds_the_same_things(self):
+        settings = self.sheet.check({'interval': 0.5})
+        rows, lines, _ = self.plan()
+        many = [row(i % 60, i // 60, 100 + i % 9 / 4, name=str(i)) for i in range(3000)]
+        for points, ways in ((rows, lines), (many, [])):
+            text = self.sheet.make(points, ways, settings, 'S', 'dxf')[0].decode('cp1251').split('\r\n')
+            data = self.sheet.make(points, ways, settings, 'S', 'dwg')[0]
+            found = self.records(data)
+            count = lambda kind: sum(value[0] == kind for value in found.values())
+            entities = text[text.index('ENTITIES'):]
+            blocks = text[text.index('BLOCKS'):text.index('ENTITIES')]
+            for name, kind in (('POINT', 27), ('INSERT', 7), ('LWPOLYLINE', 77), ('TEXT', 1), ('CIRCLE', 18), ('LINE', 19)):
+                pairs = [part[i + 1] for part in (entities, blocks) for i in range(1, len(part) - 1, 2) if part[i].strip() == '0']
+                self.assertEqual(count(kind), pairs.count(name), name)
+
+    def test_a_power_line_is_signed_with_its_voltage(self):
+        rows, lines, _ = self.plan()
+        ends = [row(0, 0, 100), row(0, 60, 100), row(4, 62, 100), row(60, 62, 100)]
+        for name, words, times in (('ЛЭП', 'ВЛ', 2), ('ЛЭП 10кВ', 'ВЛ 10 кВ', 2), ('ВЛ-0.4 кВ', 'ВЛ 0,4 кВ', 2), ('ЛЭП 12', 'ВЛ', 2)):
+            line = {'kind': 'overhead', 'code': name, 'closed': False}
+            text = self.sheet.make(ends, [(line, ends)], self.sheet.check({'contours': False}), 'S', 'dxf')[0].decode('cp1251').split('\r\n')
+            self.assertEqual(text.count(words), times, name)
+
+    def test_every_fourth_contour_is_thick_and_only_it_has_a_height(self):
+        rows = [row(x, y, 134.6 + x / 20) for x in range(0, 81, 10) for y in range(0, 81, 10)]
+        draw = self.sheet.build(rows, [], self.sheet.check({'labels': 'none'}), 'S')
+        lines = {item[-1]: item[4] for item in draw.items if item[0] == 'line' and item[1] == 'Горизонтали' and item[-1] is not None}
+        self.assertEqual({height for height, width in lines.items() if width > 0.2}, {136.0, 138.0})
+        self.assertIn(136.5, lines)
+        self.assertEqual({item[4] for item in draw.items if item[0] == 'text' and item[1] == 'Горизонтали'}, {'136', '138'})
+
+    def test_dwg_codes(self):
+        bits = self.sheet._Bits()
+        for value in (0, 256, 7, 300):
+            bits.short(value)
+        self.assertEqual(bits.bytes(), int('10' '11' '01' '00000111' '00' '00101100' '00000001', 2).to_bytes(4, 'big'))
+        for value, former, size in ((1.5, 1.5, 2), (2388000.25, 2388000.2500001, 34), (2388000.25, 2388100.5, 50), (1.0, 2e9, 66)):
+            bits = self.sheet._Bits()
+            bits.changed(value, former)
+            self.assertEqual(bits.size, size)
+
+    def test_a_font_of_a_person(self):
+        data = self.sheet.current_font().data
+        font = self.sheet.read_font(data)
+        self.assertEqual((font.capital, font.family, font.glyph('Ж')), (700, 'Survey Narrow', self.sheet.GLYPHS['Ж']))
+        rows, lines, _ = self.plan()
+        body, _ = self.sheet.make(rows, lines, self.sheet.check({}), 'S', 'pdf', font)
+        self.assertEqual(body, self.sheet.make(rows, lines, self.sheet.check({}), 'S', 'pdf')[0])
+        random.seed(5)
+        for wrong in (b'', b'x' * 99, data[:2000], b'\0\1\0\0' + b'\xff' * 300):
+            with self.assertRaisesRegex(ValueError, 'Invalid font'):
+                self.sheet.read_font(wrong)
+        for _ in range(200):
+            spoiled = bytearray(data)
+            for _ in range(20):
+                spoiled[random.randrange(1500)] = random.randrange(256)
+            try:
+                self.sheet.read_font(bytes(spoiled))
+            except ValueError:
+                pass
+
+    def test_the_font_is_written_as_windows_knows_it(self):
+        rows, lines, _ = self.plan()
+        make = lambda **more: self.sheet.make(rows, lines, self.sheet.check(more), 'S', 'dxf')[0].decode('cp1251').split('\r\n')
+        cells = make()
+        at = next(i for i, cell in enumerate(cells) if cell == '1001' and cells[i + 1] == 'ACAD')
+        self.assertEqual(cells[at + 1:at + 6], ['ACAD', '1000', 'D431', '1071', '16777250'])
+        self.assertIn('Arial', make(font='Arial'))
+        self.assertEqual(self.sheet.check({'font': ' '})['font'], 'D431')
+
     def test_labels_do_not_cover_one_another(self):
         rows = [row(i % 20, i // 20, 100 + i / 50, name=str(i)) for i in range(400)]
         drawing = self.sheet.build(rows, [], self.sheet.check({'contours': False}), 'S')
