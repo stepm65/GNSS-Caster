@@ -1,6 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { HEIGHT, WIDTH, measure, pan, plan, tiles, zoom } from "../src/plan.js";
+import {
+  HEIGHT,
+  WIDTH,
+  measure,
+  pan,
+  plan,
+  WIDE,
+  tiles,
+  zoom,
+} from "../src/plan.js";
 
 const at = (north, east, more = {}) => ({
   lat: 53 + north / 111320,
@@ -37,9 +46,13 @@ test("one point, nothing at all, and a distant base", () => {
   );
 });
 
-test("the track is broken by a long silence", () => {
-  const track = [0, 10, 20, 900, 910].map((ts, i) => at(i, i, { ts }));
-  assert.equal(plan([], track).track.length, 2);
+test("the way of a rover alone may be fitted", () => {
+  const far = [at(5000, 5000), at(5010, 5010)],
+    both = plan([at(0, 0)], far),
+    only = plan([at(0, 0)], [], [], [], null, { ...WIDE, only: far });
+  assert.ok(only.frame.k > both.frame.k * 100);
+  assert.equal(plan([]), null);
+  assert.ok(plan([], [], [], [], null, { ...WIDE, only: far }));
 });
 
 test("a zoom keeps the place under the pointer, a drag moves by pixels", () => {

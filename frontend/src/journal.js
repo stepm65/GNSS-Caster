@@ -359,6 +359,12 @@ const ACTIONS = [
   ["mountpoints/*/update", "{0} changed the mountpoint {1}", "name"],
   ["mountpoints/*/delete", "{0} deleted the mountpoint {1}"],
   ["rovers/points/code", "{0} made an object of rover points"],
+  ["rovers/drawings", "{0} loaded an old plan"],
+  [
+    "rovers/drawings/*/system",
+    "{0} changed the coordinate system of an old plan",
+  ],
+  ["rovers/drawings/*/delete", "{0} deleted an old plan"],
   ["rovers/sheet/font", "{0} changed the font of plans"],
   ["rovers/sheet", "{0} changed the stamp of plans"],
   ["rovers/points/kind", "{0} chose what rover points are"],

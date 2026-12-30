@@ -304,7 +304,7 @@ export function fixture(pathname) {
       system: {
         hostname: "caster.local",
         platform: "Linux",
-        version: "3.21.0",
+        version: "3.22.0",
       },
       resources: {
         cpu_percent: 12.8,
@@ -470,6 +470,12 @@ export function fixture(pathname) {
       },
     ],
     "/api/rovers/cadastre": { plans: [], flat: true, system: "МСК-22, зона 2" },
+    "/api/rovers/drawings": {
+      drawings: [],
+      flat: true,
+      system: "msk22-2",
+      title: "МСК-22, зона 2",
+    },
     "/api/rovers/map": { url: "", credit: "", referer: "" },
     "/api/rovers/map/nspd": { referer: "", layers: [] },
     "/api/rovers/live": {
@@ -604,9 +610,18 @@ export function fixture(pathname) {
       truncated: false,
       system: "МСК-22, зона 2",
     },
-    "/api/rovers/1/track": {
-      items: track,
-      bases: [{ name: "DIY-GNSS-MINI-88", lat: 53.35, lon: 83.78 }],
+    "/api/rovers/ways": {
+      items: [
+        {
+          rover_id: 1,
+          rover: "rover1",
+          items: track.map((i, n) => [i.ts, i.lat, i.lon, n % 9 ? 2 : 1]),
+          heat: track.map((i, n) => [i.lat, i.lon, 5 + n * n]),
+          cell: 2,
+          seconds: { fixed: 5000, float: 600, other: 0 },
+          metres: 1234,
+        },
+      ],
     },
     "/api/rovers/coordinates": {
       config: { system: "msk22-2", dx: 0.512, dy: -1.248, dh: -0.7 },
