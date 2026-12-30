@@ -392,6 +392,9 @@ class RoverPointTests(unittest.TestCase):
         text = self.ns['points_dxf'](rows, [({'closed': False, 'kind': kind}, rows[:3]) for kind in ('water', 'cable', '')])
         cells = text.split('\r\n')
         self.assertEqual((cells.count('INSERT'), cells.count('BLOCK'), cells.count('ENDBLK')), (len(kinds),) * 3)
+        at = cells.index('*ACTIVE')      # the drawing opens at its points
+        self.assertEqual([float(cells[cells.index(code, at) + 1]) for code in ('12', '22')], [200.0, (rows[0]['x'] + rows[-1]['x']) / 2])
+        self.assertEqual(self.ns['points_dxf']([], []).count('VPORT'), 0)
         self.assertEqual(cells.count('В'), 2)       # a letter over each long side
         try:
             import ezdxf

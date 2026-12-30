@@ -41,7 +41,7 @@ set -eE
 # Product version. This is the single source of truth for the startup banner,
 # the --version flag and the runtime "Server: GNSS-Caster/<version>" NTRIP
 # header (the latter via the generated app/version.py). Bump on every release.
-CASTER_VERSION="3.20.0"
+CASTER_VERSION="3.20.1"
 
 # Basename of this script as invoked, so --help / usage text stays correct even
 # if the file is renamed for distribution.
@@ -24060,6 +24060,20 @@ def survey_lines(rows, surveys, distance):
     return lines
 
 
+def _opening_view(rows):
+    """The table that opens a drawing at its points: they are far from the zero of coordinates."""
+    if not rows:
+        return []
+    (south, north), (west, east) = ((min(row[key] for row in rows), max(row[key] for row in rows)) for key in ('x', 'y'))
+    height = max(north - south, (east - west) / 1.34, 20.0) * 1.15
+    pairs = lambda *items: [(code + 10 * axis, value) for code, *values in items for axis, value in enumerate(values)]
+    return [(0, 'TABLE'), (2, 'VPORT'), (70, 1), (0, 'VPORT'), (2, '*ACTIVE'), (70, 0),
+            *pairs((10, '0.0', '0.0'), (11, '1.0', '1.0'), (12, f'{(west + east) / 2:.3f}', f'{(south + north) / 2:.3f}'),
+                   (13, '0.0', '0.0'), (14, '1.0', '1.0'), (15, '0.0', '0.0'), (16, '0.0', '0.0', '1.0'), (17, '0.0', '0.0', '0.0')),
+            (40, f'{height:.3f}'), (41, '1.34'), (42, '50.0'), (43, '0.0'), (44, '0.0'), (50, '0.0'), (51, '0.0'),
+            (71, 0), (72, 100), (73, 1), (74, 1), (75, 0), (76, 0), (77, 0), (78, 0), (0, 'ENDTAB')]
+
+
 def points_dxf(rows, lines):
     """AutoCAD R12, which every CAD reads: points, their names and lines. X is the east.
 
@@ -24073,7 +24087,7 @@ def points_dxf(rows, lines):
     dashed = {f'DASH_{key.upper()}': item[5] for key, item in used_lines.items() if item[5]}
     clean = lambda text: ' '.join(str(text).split()).replace('%%', '%')
     out = [(0, 'SECTION'), (2, 'HEADER'), (9, '$ACADVER'), (1, 'AC1009'), (9, '$DWGCODEPAGE'), (3, 'ANSI_1251'), (0, 'ENDSEC'),
-           (0, 'SECTION'), (2, 'TABLES'), (0, 'TABLE'), (2, 'LTYPE'), (70, 1 + len(dashed)),
+           (0, 'SECTION'), (2, 'TABLES'), *_opening_view(rows), (0, 'TABLE'), (2, 'LTYPE'), (70, 1 + len(dashed)),
            (0, 'LTYPE'), (2, 'CONTINUOUS'), (70, 0), (3, 'Solid'), (72, 65), (73, 0), (40, '0.0')]
     for name, (stroke, gap) in dashed.items():
         out += [(0, 'LTYPE'), (2, name), (70, 0), (3, '- - -'), (72, 65), (73, 2), (40, f'{stroke + gap:.1f}'), (49, f'{stroke:.1f}'), (49, f'{-gap:.1f}')]
@@ -25625,6 +25639,13 @@ def dxf(draw):
     (e0, n0), (e1, n1) = ground(0, 0), ground(draw.width, draw.height)
     parts['EXTMIN'], parts['EXTMAX'] = [(10, number(e0)), (20, number(n0)), (30, '0.0')], [(10, number(e1)), (20, number(n1)), (30, '0.0')]
     body = zlib.decompress(base64.b64decode(FRAME)).decode('ascii')
+    # A program opens the file at the plan, not at the zero of coordinates far away.
+    start = body.index('*Active\n')
+    view = body[start:body.index('ENDTAB', start)]
+    for old, new in (('\n12\n0.0\n22\n0.0\n', f'\n12\n{number((e0 + e1) / 2)}\n22\n{number((n0 + n1) / 2)}\n'),
+                     ('\n40\n1000.0\n', f'\n40\n{number(max(n1 - n0, (e1 - e0) / 1.34) * 1.05)}\n')):
+        view = view.replace(old, new, 1)
+    body = body[:start] + view + body[body.index('ENDTAB', start):]
     for name, pairs in parts.items():
         body = body.replace(f'@{name}\n', ''.join(f'{code}\n{value}\n' for code, value in pairs))
     return (body.rstrip('\n') + '\n').replace('\n', '\r\n').encode('cp1251', 'replace')
