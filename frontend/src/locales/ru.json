@@ -1895,5 +1895,10 @@
   "The plan is deleted": "План удалён",
   "The coordinate system of the plan is changed": "Система координат плана изменена",
   "Invalid drawing": "Чертёж не подошёл",
-  "Too many lines in one plan": "В плане слишком много линий"
+  "Too many lines in one plan": "В плане слишком много линий",
+  "Caption on the plan": "Подпись на плане",
+  "For example: top of the pipe, KK-4, depth 2.5.": "Например: верх трубы, КК-4, гл. 2,5.",
+  "Diameter, material, depth": "Диаметр, материал, глубина",
+  "d-110 PE, -1.8": "d-110 ПЭ, -1,8",
+  "Caption": "Подпись"
 }

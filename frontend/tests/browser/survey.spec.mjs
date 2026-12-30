@@ -496,6 +496,56 @@ test("a plan is made on a sheet with a stamp", async ({ page }) => {
   expect(fonts).toEqual([3, 50, 0]);
 });
 
+test("what is written about lines and points is seen on the map", async ({
+  page,
+}) => {
+  const answer = structuredClone(fixture("/api/rovers/points"));
+  answer.lines[1].note = "d-110 PE, -1.8";
+  answer.items.find((p) => p.name === "103").note = "KK-4";
+  await page.route("**/api/rovers/points?*", (route) =>
+    route.fulfill({ json: answer }),
+  );
+  const sent = await catchPosts(
+    page,
+    "surveys/2/lines",
+    "surveys/2/update",
+    "points/3/update",
+  );
+  await open(page);
+  await expect(plan(page).getByText("d-110 PE, -1.8")).toBeVisible();
+  await expect(plan(page).getByText("KK-4")).toBeVisible();
+  const about = page.getByRole("textbox", {
+      name: "Diameter, material, depth",
+    }),
+    hit = (name) =>
+      page.locator(`[data-line="${name}"] [data-hit]`).dispatchEvent("click");
+  await hit("House");
+  await expect(about).toHaveValue("d-110 PE, -1.8");
+  await about.fill("steel");
+  await about.press("Enter");
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toEqual([
+    "surveys/2/lines",
+    { id: 1, name: "House", ids: [1, 2, 4], closed: true, note: "steel" },
+  ]);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => sent.at(-1)[1].note).toBe("d-110 PE, -1.8");
+  await hit("corner");
+  await expect(about).toHaveValue("");
+  await about.fill(" d=57 ");
+  await about.blur();
+  await expect
+    .poll(() => sent.at(-1)[1])
+    .toEqual({ notes: { corner: "d=57" } });
+  await dot(page, "103").click();
+  await page.getByRole("button", { name: "Edit" }).click();
+  const caption = page.getByRole("textbox", { name: "Caption on the plan" });
+  await expect(caption).toHaveValue("KK-4");
+  await caption.fill("top of the pipe");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect.poll(() => sent.at(-1)[1].note).toBe("top of the pipe");
+});
+
 test("lines and points know what they are", async ({ page }) => {
   const sent = await catchPosts(
     page,

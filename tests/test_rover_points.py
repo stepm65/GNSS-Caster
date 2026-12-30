@@ -409,6 +409,18 @@ class RoverPointTests(unittest.TestCase):
         self.store.change_survey(a, {'kinds': {'Забор 2': ''}, 'near': 3})
         self.assertEqual(lines()['Забор 2'][0], '')
         self.assertEqual([self.ns['line_kind'](name) for name in ('забор 7', 'Вода-2', 'заборчик', '', '12', 'ВОЛС')], ['fence', 'water', '', '', '', 'comm'])
+        # What is written about lines and points stays with them.
+        self.store.change_survey(a, {'notes': {'Забор 2': ' ПЭ  d-110 '}})
+        number = self.store.draw_line(a, {'name': 'x', 'ids': ids[:2], 'note': 'сталь'})
+        self.store.draw_line(a, {'id': number, 'name': 'x', 'ids': ids[:3], 'kind': 'gas'})
+        notes = lambda: {line['code']: line['note'] for line in self.ns['survey_lines'](self.store.points(), self.store.surveys(), far) if line['code']}
+        self.assertEqual(notes(), {'Забор': '', 'Забор 2': 'ПЭ d-110', 'x': 'сталь'})
+        self.store.draw_line(a, {'id': number, 'name': 'x', 'ids': ids[:3], 'note': ''})
+        self.store.change_survey(a, {'notes': {'Забор 2': ''}})
+        self.assertEqual(set(notes().values()), {''})
+        self.store.erase_line(a, number)
+        self.store.rename(ids[5], {'note': 'верх трубы'})
+        self.assertEqual([row['note'] for row in self.store.points()][:2], ['верх трубы', None])
         # A building is closed at once, and all of it goes to another object with its points.
         for number in ids[:3]:
             self.store.set_code([number], '')

@@ -75,6 +75,12 @@ const pointFields = [
     maxLength: 80,
     help: "Points of an object with one name of the line are joined.",
   },
+  {
+    key: "note",
+    label: "Caption on the plan",
+    maxLength: 60,
+    help: "For example: top of the pipe, KK-4, depth 2.5.",
+  },
   { key: "pole", type: "number", label: "Pole height (m)", min: 0, max: 10 },
 ];
 const formats = [
@@ -406,7 +412,11 @@ export default function SurveyMap() {
       // Not chosen: the name may tell it, "Fence 2".
       ...(kind || was?.kind ? { kind: kind || "" } : {}),
       name: name.trim() || begin(ids).name,
-      ...(was?.drawn ? { id: was.drawn } : was ? { instead: was.code } : {}),
+      ...(was?.drawn
+        ? { id: was.drawn }
+        : was
+          ? { instead: was.code, note: was.note || "" }
+          : {}),
     };
     const done = await act(
       () => post(path, body),
@@ -453,6 +463,7 @@ export default function SurveyMap() {
             ids: l.ids,
             closed: l.closed,
             kind: l.kind,
+            ...(l.note ? { note: l.note } : {}),
           }),
       );
     else
@@ -480,6 +491,26 @@ export default function SurveyMap() {
     act(
       () => post(path, body(kind)),
       () => post(path, body(old)),
+    );
+  };
+
+  const setLineNote = (l, note) => {
+    const path = l.drawn
+        ? linesPath(l.survey_id)
+        : `/api/rovers/surveys/${l.survey_id}/update`,
+      body = (value) =>
+        l.drawn
+          ? {
+              id: l.drawn,
+              name: l.code,
+              ids: l.ids,
+              closed: l.closed,
+              note: value,
+            }
+          : { notes: { [l.code]: value } };
+    act(
+      () => post(path, body(note)),
+      () => post(path, body(l.note || "")),
     );
   };
 
@@ -1052,8 +1083,17 @@ export default function SurveyMap() {
                 />
               ) : (
                 <Typography variant="body2" sx={{ mb: 1.5 }}>
-                  {kindName(kinds.lines, line.kind)}
+                  {[kindName(kinds.lines, line.kind), line.note]
+                    .filter(Boolean)
+                    .join(", ")}
                 </Typography>
+              )}
+              {canEdit && (line.code || line.drawn) && (
+                <NoteField
+                  key={`${lineKey(line)} ${line.note}`}
+                  value={line.note || ""}
+                  onSave={(note) => setLineNote(line, note)}
+                />
               )}
               {canEdit && (
                 <Stack direction="row" spacing={1}>
@@ -1374,11 +1414,21 @@ export default function SurveyMap() {
         <FormDialog
           title={t("Point {0}", [card.name])}
           schema={pointFields}
-          initial={{ name: card.name, code: card.code, pole: card.pole }}
+          initial={{
+            name: card.name,
+            code: card.code,
+            note: card.note || "",
+            pole: card.pole,
+          }}
           onClose={() => setForm("")}
           onSubmit={async (value) => {
             const path = `/api/rovers/points/${card.id}/update`,
-              old = { name: card.name, code: card.code, pole: card.pole };
+              old = {
+                name: card.name,
+                code: card.code,
+                note: card.note || "",
+                pole: card.pole,
+              };
             await post(path, value);
             setPast((steps) => [...steps.slice(-29), () => post(path, old)]);
             again();
@@ -2256,6 +2306,28 @@ function Walk({ view, onView, rovers, walk, onWalk, ways }) {
   );
 }
 
+/** What is written along a line: saved by Enter or by leaving the field. */
+function NoteField({ value, onSave }) {
+  const [text, setText] = useState(value);
+  const save = () => text.trim() !== value && onSave(text.trim());
+  return (
+    <TextField
+      fullWidth
+      size="small"
+      label={t("Diameter, material, depth")}
+      placeholder={t("d-110 PE, -1.8")}
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={save}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.target.blur();
+      }}
+      slotProps={{ htmlInput: { maxLength: 60 } }}
+      sx={{ mb: 1.5 }}
+    />
+  );
+}
+
 function PointTable({
   points,
   kinds,
@@ -2325,6 +2397,7 @@ function PointTable({
             render: (r) => kindName(kinds, r.kind) || "—",
           },
           { key: "code", label: "Line", render: (r) => r.code || "—" },
+          { key: "note", label: "Caption", render: (r) => r.note || "—" },
           {
             key: "x",
             label: flat ? "X (north)" : "Latitude",
