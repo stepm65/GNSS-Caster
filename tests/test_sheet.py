@@ -242,6 +242,32 @@ class SheetTests(unittest.TestCase):
         body, _ = self.sheet.make(ends + house, lines, self.sheet.check({}), 'S', 'dxf')
         self.assertIn('d-110 ПЭ, -1,8'.encode('cp1251'), body)
 
+    def test_the_table_of_signs_has_its_own_place(self):
+        rows, lines, _ = self.plan()
+        for scale in (200, 500, 1000):
+            plain, more = (self.sheet.build(rows, lines, self.sheet.check({'legend': legend, 'scale': scale}), 'S') for legend in (False, True))
+            texts = [item for item in more.items if item[0] == 'text']
+            head = next(item for item in texts if item[4] == 'Условные обозначения')
+            used = {self.sheet.LINE_KINDS[line['kind']][1] for line, _ in lines if line['kind']}
+            self.assertLessEqual(used | {'Горизонталь', 'Отметка высоты, м'}, {item[4] for item in texts})
+            self.assertGreaterEqual(more.width * more.height, plain.width * plain.height)
+            # Nothing of the plan comes into the table.
+            count = len(self.sheet.legend_items(rows, lines, self.sheet.check({})))
+            n, e = [row['x'] for row in rows], [row['y'] for row in rows]
+            k = 1000 / scale
+            _, _, (left, top, wide) = self.sheet.layout(more.width, more.height, (max(e) - min(e)) * k + 28, (max(n) - min(n)) * k + 28, count)
+            self.assertEqual((head[2], head[3]), (left, top - 6))
+            low = top - self.sheet.legend_tall(count, wide)
+            self.assertGreater(low, 5)
+            for row in rows:
+                x, y = more.paper(row['x'], row['y'])
+                self.assertFalse(left < x < left + wide and low < y < top, scale)
+            for item in more.items:
+                if item[0] == 'line' and item[1] == 'Сетка':
+                    x, y = item[2][0]
+                    self.assertFalse(left < x < left + wide and low < y < top)
+        self.assertEqual({item[1] for item in more.items[more.items.index(head):] if item[0] != 'x'}, {'Рамка'})
+
     def test_dwg_codes(self):
         bits = self.sheet._Bits()
         for value in (0, 256, 7, 300):

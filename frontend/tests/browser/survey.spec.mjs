@@ -448,13 +448,18 @@ test("a plan is made on a sheet with a stamp", async ({ page }) => {
   expect(settings.roles[4]).toEqual(["Инженер", "Петров"]);
   expect(asked.at(-1).get("survey")).toBe("2");
   expect(sent[0][1].scale).toBe(1000);
+  expect(settings.legend).toBe(false);
+  await form.getByLabel("Table of signs on the sheet").click();
   // Any other scale.
   await form.getByRole("combobox", { name: /^Scale/ }).click();
   await page.getByRole("option", { name: "Another one" }).click();
   await form.getByRole("spinbutton", { name: "Scale 1:" }).fill("750");
   await form.getByRole("button", { name: "Download DXF" }).click();
   await expect.poll(() => asked.at(-1).get("format")).toBe("dxf");
-  expect(JSON.parse(asked.at(-1).get("settings")).scale).toBe(750);
+  expect(JSON.parse(asked.at(-1).get("settings"))).toMatchObject({
+    scale: 750,
+    legend: true,
+  });
   await form.getByRole("button", { name: "Download DWG" }).click();
   await expect.poll(() => asked.at(-1).get("format")).toBe("dwg");
   expect(JSON.parse(asked.at(-1).get("settings")).font).toBe("D431");

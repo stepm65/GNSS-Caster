@@ -42,7 +42,9 @@ class BotTests(unittest.TestCase):
                          surveys=lambda number=None, limit=9: [item for item in self.objects if number in (None, item['id'])][:limit],
                          begin=Mock(return_value=4), begin_from=Mock(return_value=4), change=Mock(return_value=True), set_code=Mock(), set_kind=Mock(), go_on=Mock(),
                          begin_line=Mock(return_value='Fence 2'), lines_of=lambda i: [('a&b', 9), ('Wall', 8)], point=lambda i: (POINT if i == 9 else None, {}),
-                         configure=Mock(return_value={'pole': 2.086}), rename=Mock(), file=Mock())
+                         configure=Mock(return_value={'pole': 2.086}), rename=Mock(), file=Mock(), day=lambda since, until: self.day)
+        self.day = {'points': 12, 'rovers': [{'rover': 'r <1>', 'first': 1_800_000_000, 'last': 1_800_020_000, 'points': 12, 'seconds': 14400, 'fixed': 13900, 'metres': 5320}],
+                    'objects': [{**self.objects[0], 'today': 11, 'drawn': 2}, {**self.objects[1], 'today': 1, 'drawn': 0}]}
         app = ModuleType('app')
         app.notify, app.geo = notify, NS(title=lambda system: 'MSK')
         app.__path__ = []
@@ -101,7 +103,7 @@ class BotTests(unittest.TestCase):
     def test_every_screen_opens_in_both_languages_and_fits_telegram(self):
         for language in ('en', 'ru'):
             self.settings['language'] = language
-            for path in ('home', 'stations', 'rovers', 'rover:3', 'points', 'points:7:0', 'points:o3:0', 'objects', 'pick', 'point:9', 'server', 'events', 'mute',
+            for path in ('home', 'stations', 'rovers', 'rover:3', 'points', 'points:7:0', 'points:o3:0', 'objects', 'pick', 'point:9', 'report', 'report:3', 'server', 'events', 'mute',
                          'ask:reboot', 'help', 'ready', 'status', 'restart'):
                 with self.subTest(path, language=language):
                     answer, shown = self.tap(path)
@@ -263,6 +265,46 @@ class BotTests(unittest.TestCase):
         self.survey.configure.assert_not_called()
         self.settings['points'] = False
         self.assertIn('switched off', str(self.tap('new', 'group', 9, 6)))
+
+    def test_only_the_named_people_of_a_crew_press_buttons(self):
+        self.settings.update(chat_id='-6', crew=True)
+        self.answers['getChatMember'] = {'ok': True, 'result': {'status': 'member'}}
+        self.tap('mark:9:tree', 'group', 21, -6)
+        self.survey.set_kind.assert_called_once()
+        self.settings['people'] = {'21'}
+        self.tap('mark:9:bush', 'group', 21, -6)
+        self.assertEqual(self.survey.set_kind.call_count, 2)
+        answer = next(call[1] for call in self.tap('mark:9:pole', 'group', 22, -6) if call[0] == 'answerCallbackQuery')
+        self.assertIn('your number: 22', answer['text'])
+        self.assertEqual((answer['show_alert'], self.survey.set_kind.call_count), ('true', 2))
+        self.assertIn('Points: ', str(self.tap('points', 'group', 22, -6)))      # to look is not to change
+        self.assertEqual(list(self.ns['seen_people']), ['21', '22'])
+        self.answers['getChatMember'] = {'ok': True, 'result': {'status': 'administrator'}}
+        self.tap('mark:9:pole', 'group', 23, -6)
+        self.assertEqual(self.survey.set_kind.call_count, 3)
+
+    def test_the_report_of_the_day_comes_once_in_the_evening(self):
+        text = self.tap('report')[1][1]['text']
+        for part in ('<b>r &lt;1&gt;</b>: ', 'connected 4 h', 'walked 5.3 km', 'FIX 97 %', 'points: 12', '<b>Shed &lt;1&gt;</b>: points: 11, lines: 2', 'Total points: 12'):
+            self.assertIn(part, text)
+        sent = []
+        self.notify.send = lambda app, text, **more: sent.append((text, more['event']))
+        app = NS(app_context=nullcontext, extensions={'survey': self.survey})
+        tell, evening = self.ns['tell_day'], time.mktime((2027, 1, 15, 20, 5, 0, 0, 0, -1))
+        self.settings.update(shift_hour=20, shift_sent='')
+        self.assertFalse(tell(app, evening - 3600))
+        self.assertTrue(tell(app, evening))
+        self.assertEqual((sent[0][1], self.saved['telegram_shift_sent']), ('notify_shift', '2027-01-15'))
+        self.assertIn('🛰 r <1>: ', sent[0][0])      # plain text: the outbox sends it without marks
+        self.settings['shift_sent'] = '2027-01-15'
+        self.assertFalse(tell(app, evening + 600))
+        self.day = {'points': 0, 'rovers': [], 'objects': []}
+        self.assertFalse(tell(app, evening + 86400))
+        self.assertIn('Nothing was measured', self.tap('report:2')[1][1]['text'])
+        for off in ({'points': False}, {'enabled': False}, {'events': {'notify_shift': False}}):
+            self.settings.update({'points': True, 'enabled': True, 'events': {}, 'shift_sent': '', **off})
+            self.assertFalse(tell(app, evening))
+        self.assertEqual(len(sent), 1)
 
     def test_kinds_are_chosen_by_buttons(self):
         paths = lambda: [button['callback_data'] for row in json.loads(self.calls[-1][1]['reply_markup'])['inline_keyboard'] for button in row]
@@ -433,7 +475,7 @@ class BotTests(unittest.TestCase):
         for name in ('bot', 'health'):
             self.assertIn(f'repair_installed_app_file_from_installer "{name}.py"', SOURCE)
         self.assertEqual(SOURCE.count("('telegram_points', 'false',"), 2)
-        for key in ('notify_power', 'notify_wifi', 'notify_point'):
+        for key in ('notify_power', 'notify_wifi', 'notify_point', 'notify_shift'):
             self.assertEqual(SOURCE.count(f"('{key}', 'true',"), 2)
 
 
