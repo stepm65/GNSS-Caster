@@ -51,6 +51,7 @@ import {
 } from "../components";
 import { Coordinates, far, metres, place, solutions } from "./Field";
 import { MapView } from "./MapView";
+import { SheetForm } from "./Sheet";
 import { KindSelect, kindName, useKinds } from "./Kinds";
 import {
   Lines,
@@ -1287,6 +1288,16 @@ export default function SurveyMap() {
             ? t("Selected points: {0}", [number(chosen.length)])
             : title}
         </Typography>
+        {flat && (
+          <MenuItem
+            onClick={() => {
+              setAnchor(null);
+              setForm("sheet");
+            }}
+          >
+            {t("Topographic plan…")}
+          </MenuItem>
+        )}
         {formats
           .filter(([key]) => !["txt", "dxf"].includes(key) || flat)
           .map(([key, name]) => (
@@ -1358,6 +1369,14 @@ export default function SurveyMap() {
             });
             return result;
           }}
+        />
+      )}
+      {form === "sheet" && (
+        <SheetForm
+          query={String(file)}
+          object={shown.length === 1 ? shown[0].name : ""}
+          canEdit={canEdit}
+          onClose={() => setForm("")}
         />
       )}
       {form === "link" && (

@@ -174,6 +174,10 @@ export function serverMessage(message) {
       "Too many points for one file: {0}. Choose a shorter period or one rover.",
     ],
     [
+      /^Too many points for contours: (\d+)$/,
+      "Too many points for contours: {0}",
+    ],
+    [
       /^Second copy path "(.*)" is not writable\.$/,
       'Second copy path "{0}" is not writable.',
     ],
