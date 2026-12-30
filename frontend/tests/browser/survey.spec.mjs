@@ -481,6 +481,8 @@ test("a plan is made on a sheet with a stamp", async ({ page }) => {
     );
   });
   const file = (buffer) => ({ name: "a.ttf", mimeType: "font/ttf", buffer });
+  // The drawing is still being taken: until then a file is not looked at.
+  await expect(form.getByText("Load a TTF file")).toBeEnabled();
   await form
     .locator('input[type="file"]')
     .setInputFiles(file(Buffer.from("bad")));
