@@ -304,7 +304,7 @@ export function fixture(pathname) {
       system: {
         hostname: "caster.local",
         platform: "Linux",
-        version: "3.22.0",
+        version: "3.23.0",
       },
       resources: {
         cpu_percent: 12.8,

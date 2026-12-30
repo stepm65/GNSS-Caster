@@ -225,6 +225,23 @@ class SheetTests(unittest.TestCase):
         self.assertIn(136.5, lines)
         self.assertEqual({item[4] for item in draw.items if item[0] == 'text' and item[1] == 'Горизонтали'}, {'136', '138'})
 
+    def test_captions_of_lines_and_points_stand_on_the_plan(self):
+        ends = [row(0, 0, 100, note='КК-4'), row(0, 60, 100), row(4, 62, 100)]
+        house = [row(20, 20), row(20, 40), row(35, 40), row(35, 20)]
+        lines = [({'kind': 'sewer', 'code': 'К', 'closed': False, 'note': 'd-110 ПЭ, -1,8'}, ends),
+                 ({'kind': 'building', 'code': '2КЖ', 'closed': True, 'note': 'разрушен'}, house)]
+        for labels in ('heights', 'none'):
+            draw = self.sheet.build(ends + house, lines, self.sheet.check({'contours': False, 'labels': labels}), 'S')
+            texts = {item[4]: item for item in draw.items if item[0] == 'text'}
+            self.assertEqual(texts['d-110 ПЭ, -1,8'][1], 'Канализация')
+            self.assertEqual((texts['КК-4'][1], texts['разрушен'][1]), ('Подписи', 'Подписи'))
+            self.assertLess(texts['разрушен'][3], texts['2КЖ'][3])
+        x, y = draw.paper(602000, 2388030)
+        self.assertLess(math.hypot(texts['d-110 ПЭ, -1,8'][2] - x, texts['d-110 ПЭ, -1,8'][3] - y), 45)
+        self.assertGreater(abs(texts['d-110 ПЭ, -1,8'][3] - y), .5)      # beside the line, not on it
+        body, _ = self.sheet.make(ends + house, lines, self.sheet.check({}), 'S', 'dxf')
+        self.assertIn('d-110 ПЭ, -1,8'.encode('cp1251'), body)
+
     def test_dwg_codes(self):
         bits = self.sheet._Bits()
         for value in (0, 256, 7, 300):

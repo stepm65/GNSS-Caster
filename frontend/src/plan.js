@@ -120,6 +120,7 @@ export function plan(
       return {
         ...line,
         path: corners.map((c) => `${c.x},${c.y}`).join(" "),
+        middle: line.note ? longest(ring) : null,
         sides: ring.slice(1).flatMap((b, i) => side(ring[i], b, size)),
       };
     }),
@@ -225,6 +226,26 @@ export function tiles(
       i.top + i.height / 2 - size.h / 2,
     );
   return result.length > 200 ? [] : result.sort((a, b) => far(a) - far(b));
+}
+
+// The middle of the longest side and its slope, never upside down.
+function longest(ring) {
+  let best = null,
+    size = 40; // pixels: on a shorter one words only hide the drawing
+  ring.slice(1).forEach((b, i) => {
+    const a = ring[i],
+      long = Math.hypot(b.x - a.x, b.y - a.y);
+    if (long <= size) return;
+    size = long;
+    let turn = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+    if (turn > 90 || turn <= -90) turn += turn > 0 ? -180 : 180;
+    best = {
+      x: (a.x + b.x) / 2,
+      y: (a.y + b.y) / 2,
+      turn: Math.round(turn * 10) / 10,
+    };
+  });
+  return best;
 }
 
 // The length of a side by plane coordinates, where there is room for it.

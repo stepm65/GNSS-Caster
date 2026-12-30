@@ -76,7 +76,7 @@ test("points are shown on a plan, named, exported and deleted", async ({
   await page.getByRole("button", { name: "Confirm" }).click();
   await expect(page.getByText("Deleted points: 1")).toBeVisible();
   expect(sent).toEqual([
-    { name: "105", code: "tree", pole: 1.8 },
+    { name: "105", code: "tree", note: "", pole: 1.8 },
     { ids: [5] },
   ]);
   await axe(page);

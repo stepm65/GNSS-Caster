@@ -429,6 +429,21 @@ export function MapView({
                     {lineKind(line).letter}
                   </text>
                 ))}
+              {line.note && line.middle && (
+                <text
+                  x={line.middle.x}
+                  y={line.middle.y}
+                  dy="16"
+                  {...text}
+                  fill={tone(line)}
+                  textAnchor="middle"
+                  fontSize="12.5"
+                  fontWeight="650"
+                  transform={`rotate(${line.middle.turn} ${line.middle.x} ${line.middle.y})`}
+                >
+                  {line.note}
+                </text>
+              )}
               {sides &&
                 line.sides.map((side, at) => (
                   <text
@@ -534,6 +549,17 @@ export function MapView({
                       fontWeight="650"
                     >
                       {p.name}
+                    </text>
+                  )}
+                  {names && p.label && p.note && (
+                    <text
+                      x={p.x + 9}
+                      y={p.y + 14}
+                      {...text}
+                      fontSize="12"
+                      fontWeight="500"
+                    >
+                      {p.note}
                     </text>
                   )}
                 </g>
