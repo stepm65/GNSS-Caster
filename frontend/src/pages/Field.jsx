@@ -112,11 +112,22 @@ const recording = [
 export function RoversNow() {
   const { canEdit } = useContext(Session),
     resource = useResource("/api/rovers/live", 3000),
+    action = useAction(),
     [edit, setEdit] = useState(null);
   const items = resource.data?.items || [];
+  const rest = (r, on) =>
+    action.run(
+      () =>
+        api(`/api/rovers/${r.rover_id}/break`, {
+          method: "POST",
+          body: { on },
+        }),
+      resource.refresh,
+    );
   return (
     <>
       <ResourceState resource={resource} />
+      <Notice value={action.notice} />
       {resource.data && !items.length && (
         <Empty
           title="No rovers yet"
@@ -137,9 +148,19 @@ export function RoversNow() {
               }
               action={
                 canEdit && (
-                  <Button onClick={() => setEdit(r)}>
-                    {t("Recording of points")}
-                  </Button>
+                  <Stack direction="row" useFlexGap flexWrap="wrap">
+                    {r.settings.record && !r.rest && r.online && (
+                      <Button
+                        disabled={action.busy}
+                        onClick={() => rest(r, true)}
+                      >
+                        {t("Break")}
+                      </Button>
+                    )}
+                    <Button onClick={() => setEdit(r)}>
+                      {t("Recording of points")}
+                    </Button>
+                  </Stack>
                 )
               }
             >
@@ -163,7 +184,7 @@ export function RoversNow() {
                     text={solutions[fix.quality] || "Other solution"}
                   />
                 )}
-                {r.settings.record && (
+                {r.settings.record && !r.rest && (
                   <Status
                     value={r.standing?.point ? "active" : "info"}
                     text={
@@ -178,6 +199,27 @@ export function RoversNow() {
                   />
                 )}
               </Stack>
+              {r.rest > 0 && (
+                <Alert
+                  severity="info"
+                  sx={{ mb: 2 }}
+                  action={
+                    canEdit && (
+                      <Button
+                        color="inherit"
+                        disabled={action.busy}
+                        onClick={() => rest(r, false)}
+                      >
+                        {t("Go on")}
+                      </Button>
+                    )
+                  }
+                >
+                  {t("A break since {0}: points are not recorded.", [
+                    date(r.rest),
+                  ])}
+                </Alert>
+              )}
               {r.online && r.problem && (
                 <Alert
                   severity={r.problem === "no_position" ? "info" : "warning"}

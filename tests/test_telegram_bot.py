@@ -42,7 +42,7 @@ class BotTests(unittest.TestCase):
                          surveys=lambda number=None, limit=9: [item for item in self.objects if number in (None, item['id'])][:limit],
                          begin=Mock(return_value=4), begin_from=Mock(return_value=4), change=Mock(return_value=True), set_code=Mock(), set_kind=Mock(), go_on=Mock(),
                          begin_line=Mock(return_value='Fence 2'), lines_of=lambda i: [('a&b', 9), ('Wall', 8)], point=lambda i: (POINT if i == 9 else None, {}),
-                         configure=Mock(return_value={'pole': 2.086}), rename=Mock(), file=Mock(), day=lambda since, until: self.day)
+                         configure=Mock(return_value={'pole': 2.086}), rename=Mock(), file=Mock(), rest=Mock(return_value=True), resume=Mock(return_value=1500), day=lambda since, until: self.day)
         self.day = {'points': 12, 'rovers': [{'rover': 'r <1>', 'first': 1_800_000_000, 'last': 1_800_020_000, 'points': 12, 'seconds': 14400, 'fixed': 13900, 'metres': 5320}],
                     'objects': [{**self.objects[0], 'today': 11, 'drawn': 2}, {**self.objects[1], 'today': 1, 'drawn': 0}]}
         app = ModuleType('app')
@@ -265,6 +265,45 @@ class BotTests(unittest.TestCase):
         self.survey.configure.assert_not_called()
         self.settings['points'] = False
         self.assertIn('switched off', str(self.tap('new', 'group', 9, 6)))
+
+    def test_a_break_and_the_return(self):
+        self.settings.update(chat_id='-6', crew=True)
+        self.answers['getChatMember'] = {'ok': True, 'result': {'status': 'member'}}
+        say = lambda text: self.say(text, 'group', 21, -6)[0][1]['text']
+        self.assertIn('No rover records points', say('⏸ Break'))
+        first = {**ROVER, 'rover': 'r1', 'settings': {'record': True, 'pole': 2.0}}
+        rovers = [first]
+        self.survey.live = lambda: rovers
+        self.assertIn('⏸ r1: a break.', say('⏸ Break'))
+        self.survey.rest.assert_called_once_with(3)
+        self.assertIn('No rover has a break', say('▶️ Go on'))
+        rovers[:] = [{**first, 'rest': 1_800_000_000}]
+        self.assertIn('already', say('/rest'))
+        self.assertIn('⏸ break since', str(self.tap('crew', 'group', 21, -6)))
+        answer = say('▶️ Go on')
+        self.assertIn('the break lasted 25 min', answer)
+        self.assertIn('line “x<1>”', answer)
+        self.survey.resume.assert_called_once_with(3)
+        self.assertIn('break of rover r1 ended', str(self.journal.call_args_list))
+        # A new object ends the break too.
+        self.ask_and_say('new', 'House 12')
+        self.assertEqual(self.survey.resume.call_count, 2)
+        # Two rovers: the bot asks whose it is.
+        rovers[:] = [first, {**first, 'rover_id': 4, 'rover': 's'}]
+        shown = self.say('⏸ Break', 'group', 21, -6)[-1][1]['reply_markup']
+        self.assertTrue(all(path in shown for path in ('rest:3', 'rest:4', 'rest:0')))
+        self.tap('rest:4', 'group', 21, -6)
+        self.survey.rest.assert_called_with(4)
+        self.tap('rest:0', 'group', 21, -6)
+        self.assertEqual(self.survey.rest.call_count, 4)
+        # Forgotten: the chat of the crew is asked, once the rover works on a new place.
+        remind = self.ns['forgotten_break']
+        self.assertFalse(remind(self.bot, 3))
+        rovers[:] = [{**first, 'rest': 1_800_000_000}]
+        self.calls.clear()
+        self.assertTrue(remind(self.bot, 3))
+        self.assertEqual(self.calls[0][1]['chat_id'], '-6')
+        self.assertIn('work:3', self.calls[0][1]['reply_markup'])
 
     def test_only_the_named_people_of_a_crew_press_buttons(self):
         self.settings.update(chat_id='-6', crew=True)

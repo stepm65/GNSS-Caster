@@ -264,6 +264,34 @@ class RoverPointTests(unittest.TestCase):
         self.store.gone(1)
         self.assertEqual((self.store.points()[0]['name'], self.store.points()[0]['code']), ('2', 'fence'))
 
+    def test_a_break_stops_the_points_until_the_return(self):
+        self.store.configure(1, {'record': True, 'apart': 100000})
+        self.stay()
+        self.assertEqual((self.store.rest(1), self.store.rest(1)), (True, False))
+        self.assertTrue(self.store.live(1, True)['rest'])
+        self.stay(north=3, seconds=60)      # the pole leans on a fence near by
+        self.assertEqual((len(self.store.points()), self.store.forgotten.qsize()), (1, 0))
+        self.assertEqual(self.store.ways(0, 1 << 40)[1]['seconds']['fixed'] < 30, True)
+        self.stay(north=60, seconds=30)     # and now the work goes on, but nobody said so
+        self.assertEqual((len(self.store.points()), self.store.forgotten.get_nowait()), (1, 1))
+        self.stay(north=80, seconds=30)
+        self.assertEqual(self.store.forgotten.qsize(), 0)      # not at every point
+        # A restart does not end it.
+        again = self.create()
+        self.assertEqual(again.resting(1), self.store.resting(1))
+        self.assertEqual(self.store.resume(2), None)
+        self.assertGreaterEqual(self.store.resume(1), 1)
+        self.stay(north=90)
+        self.assertEqual(len(self.store.points()), 2)
+        now = int(self.ns['time'].time())
+        self.assertEqual((self.store.resting(1), list(self.store.rests(now - 100, now + 100)), self.store.rests(now + 50, now + 100)), (0, [1], {}))
+        # Forgotten in the evening: by the morning it is over by itself.
+        self.store._all_rests().append({'rover_id': 1, 'since': now - 13 * 3600, 'until': None})
+        self.assertEqual(self.store.resting(1), 0)
+        for text in ('{', '[1]', '[{"rover_id": "x", "since": 1}]', 'null'):
+            Path(self.store._rest_file()).write_text(text)
+            self.assertEqual(self.create().resting(1), 0, text)
+
     def test_every_rover_draws_its_own_line(self):
         """Two crews on one object: what one begins does not catch the points of the other."""
         for rover in (1, 2):

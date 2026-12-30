@@ -137,6 +137,11 @@ const EVENTS = [
       "recording of points of rover (.+) switched off",
       "{0} switched the recording of points of rover {1} off in Telegram",
     ],
+    ["break of rover (.+) begun", "{0} began a break of rover {1} in Telegram"],
+    [
+      "break of rover (.+) ended",
+      "{0} ended the break of rover {1} in Telegram",
+    ],
     [
       "message (.+) switched (?:on|off)",
       "{0} changed the Telegram message {1}",
@@ -381,6 +386,7 @@ const ACTIONS = [
   ["rovers/points/delete", "{0} deleted rover points"],
   ["rovers/points/*/update", "{0} changed a rover point"],
   ["rovers/coordinates", "{0} changed the coordinate system of points"],
+  ["rovers/*/break", "{0} began or ended a break of rover {1}"],
   ["rovers/*/recording", "{0} changed the recording of points of rover {1}"],
   ["rovers/create", "{0} added the rover {1}", "username"],
   ["rovers/*/update", "{0} changed the rover {1}", "username"],
