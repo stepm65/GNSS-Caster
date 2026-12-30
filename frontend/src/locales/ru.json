@@ -1921,5 +1921,22 @@
   "{0} ended the break of rover {1} in Telegram": "{0}: закончен перерыв ровера {1} в Telegram",
   "{0} began or ended a break of rover {1}": "{0}: начат или закончен перерыв ровера {1}",
   "{0} deleted point {1} in Telegram": "{0}: удалена точка {1} в Telegram",
-  "{0} brought point {1} back in Telegram": "{0}: возвращена точка {1} в Telegram"
+  "{0} brought point {1} back in Telegram": "{0}: возвращена точка {1} в Telegram",
+  "Old plan under the survey: {0}": "Старый план под съёмкой: {0}",
+  "Photos (ZIP)": "Фото (ZIP)",
+  "Photos": "Фото",
+  "Photo {0} of point {1}": "Фото {0}, точка {1}",
+  "Yes, delete the photo": "Да, удалить фото",
+  "Previous": "Предыдущее",
+  "Next": "Следующее",
+  "Photo not found": "Фото не найдено",
+  "Photo deleted": "Фото удалено",
+  "Invalid photo": "Фото не подходит: нужен JPEG до 5 МБ",
+  "Too many photos at one point": "У одной точки не больше 20 фото",
+  "Too many photos: delete those that are not needed": "Место для фото закончилось: удалите ненужные в кабинете",
+  "Too many photos for one file: choose one object": "Слишком много фото для одного файла: выберите один объект",
+  "No points with photos": "Нет точек с фото",
+  "Too many lines of the old plan for one sheet: switch it off": "В старом плане слишком много линий для одного листа: отключите его",
+  "{0} deleted a photo of a point": "{0}: удалено фото точки",
+  "{0} sent a photo of point {1} in Telegram": "{0}: фото точки {1} из Telegram"
 }

@@ -42,7 +42,7 @@ class BotTests(unittest.TestCase):
                          surveys=lambda number=None, limit=9: [item for item in self.objects if number in (None, item['id'])][:limit],
                          begin=Mock(return_value=4), begin_from=Mock(return_value=4), change=Mock(return_value=True), set_code=Mock(), set_kind=Mock(), go_on=Mock(),
                          begin_line=Mock(return_value='Fence 2'), lines_of=lambda i: [('a&b', 9), ('Wall', 8)], point=lambda i: (POINT if i == 9 else None, {}),
-                         configure=Mock(return_value={'pole': 2.086}), rename=Mock(), file=Mock(), drop=Mock(return_value=True), bring_back=Mock(return_value=True), rest=Mock(return_value=True), resume=Mock(return_value=1500), day=lambda since, until: self.day)
+                         configure=Mock(return_value={'pole': 2.086}), rename=Mock(), file=Mock(), photo=Mock(return_value=1), drop=Mock(return_value=True), bring_back=Mock(return_value=True), rest=Mock(return_value=True), resume=Mock(return_value=1500), day=lambda since, until: self.day)
         self.day = {'points': 12, 'rovers': [{'rover': 'r <1>', 'first': 1_800_000_000, 'last': 1_800_020_000, 'points': 12, 'seconds': 14400, 'fixed': 13900, 'metres': 5320}],
                     'objects': [{**self.objects[0], 'today': 11, 'drawn': 2}, {**self.objects[1], 'today': 1, 'drawn': 0}]}
         app = ModuleType('app')
@@ -302,8 +302,52 @@ class BotTests(unittest.TestCase):
         self.assertEqual(hint({**row, 'line': ''}), '')
         shown = buttons('9' + hint({**row, 'code': '', 'former': ('Fence: 1', 7)}), True)
         self.assertEqual(shown[0][0], {'text': '➕ Продолжить: Fence: 1', 'callback_data': 'goon:9:7'})
-        self.assertEqual([button['callback_data'] for button in shown[1]], ['line:9', 'kind:9', 'name:9', 'drop:9'])
-        self.assertEqual(len(buttons('9' + hint({**row, 'code': '', 'former': None}), True)), 2)
+        self.assertEqual([[button['callback_data'] for button in line] for line in shown[1:]],
+                         [['line:9', 'kind:9', 'name:9'], ['photo:9', 'drop:9'], ['from:9']])
+        self.assertEqual(len(buttons('9' + hint({**row, 'code': '', 'former': None}), True)), 3)
+
+    def test_a_photo_is_an_answer_to_a_point(self):
+        self.settings.update(chat_id='6', crew=True, token='77:x')
+        self.notify.fetch_file = fetch = Mock(return_value=b'jpeg')
+        sizes = [{'file_id': 'small', 'width': 90, 'height': 60}, {'file_id': 'good', 'width': 1280, 'height': 960}, {'file_id': 'huge', 'width': 2560, 'height': 1920}]
+        keys = {'inline_keyboard': self.notify.point_buttons('9', True)}
+        told = {'message_id': 40, 'from': {'id': 77}, 'reply_markup': keys}
+        send = lambda person=9, chat=6, **more: self.give({'message': {'photo': sizes, 'from': {'id': person}, 'chat': {'id': chat, 'type': 'group'}, 'date': 1, **more}})
+        # A photo of a talk, or an answer to a person with a copy of the buttons, is not for the bot.
+        self.assertEqual((send(), send(reply_to_message={**told, 'from': {'id': 5}})), ([], []))
+        self.assertEqual(send(chat=8, reply_to_message=told), [])
+        self.survey.photo.assert_not_called()
+        self.assertIn('kept at point 15', str(send(reply_to_message=told)))
+        fetch.assert_called_once_with('77:x', 'good', 5_000_000)
+        self.survey.photo.assert_called_once_with(9, b'jpeg')
+        self.assertIn('photo of point 15', str(self.journal.call_args_list))
+        # Several together: one answer.
+        self.assertEqual([len(send(reply_to_message=told, media_group_id='g')) for _ in range(3)], [1, 0, 0])
+        self.assertEqual(self.survey.photo.call_count, 4)
+        # The question of the bot.
+        self.answers['sendMessage'] = {'ok': True, 'result': {'message_id': 50}}
+        self.assertIn('Send a photo', str(self.tap('photo:9', 'group', 9, 6)))
+        self.assertEqual(send(), [])
+        self.assertIn('kept', str(send(reply_to_message={'message_id': 50, 'from': {'id': 77}})))
+        self.assertIn('kept', str(send(reply_to_message={'message_id': 50, 'from': {'id': 77}})))
+        self.survey.photo.side_effect = ValueError('Too many photos at one point')
+        self.assertIn('Too many photos', str(send(reply_to_message=told)))
+        self.settings['people'] = {'111'}
+        self.assertIn('not in the list', str(send(reply_to_message=told)))
+        self.settings.update(people=set(), points=False)
+        self.assertIn('switched off', str(send(reply_to_message=told)))
+
+    def test_a_file_is_taken_only_by_a_plain_path(self):
+        for path in ('../../x.jpg', 'photos/a b.jpg', 'http://x/y.jpg', '', None):
+            self.answers['getFile'] = {'ok': True, 'result': {'file_path': path}}
+            with self.assertRaises(OSError):
+                self.notify.fetch_file('t', 'f', 10)
+        self.answers['getFile'] = {'ok': True, 'result': {'file_path': 'photos/file_1.jpg'}}
+        with patch.object(self.notify.urllib.request, 'urlopen') as opened:
+            opened.return_value.__enter__.return_value.read.return_value = b'12345678901'
+            with self.assertRaises(ValueError):
+                self.notify.fetch_file('t', 'f', 10)
+            self.assertEqual(self.notify.fetch_file('t', 'f', 11), b'12345678901')
 
     def test_a_break_and_the_return(self):
         self.settings.update(chat_id='-6', crew=True)
@@ -423,7 +467,7 @@ class BotTests(unittest.TestCase):
         self.assertTrue(message.endswith('#point:9'))
         outbox = self.notify.NotificationOutbox.__new__(self.notify.NotificationOutbox)
         outbox.now = lambda: 0
-        for crew, admin, rows in ((False, '5', 3), (True, '1', 3), (False, '1', 1)):
+        for crew, admin, rows in ((False, '5', 4), (True, '1', 4), (False, '1', 1)):
             self.calls.clear()
             outbox.deliver({'event': 'notify_point', 'text': message, 'created': 0, 'occurred': 0},
                            {**self.settings, 'crew': crew, 'admin_id': admin})
@@ -433,7 +477,7 @@ class BotTests(unittest.TestCase):
             keys = json.loads(sent['reply_markup'])['inline_keyboard']
             self.assertEqual(len(keys), rows)
             if rows > 1:
-                self.assertEqual([row[0]['callback_data'] for row in keys[1:]], ['line:9', 'from:9'])
+                self.assertEqual([row[0]['callback_data'] for row in keys[1:]], ['line:9', 'photo:9', 'from:9'])
 
     def test_a_permit_expires(self):
         button = self.permit('restart')

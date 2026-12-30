@@ -35,6 +35,29 @@ class DrawingTests(unittest.TestCase):
     def load(self, name='old.dwg', last=True, **more):
         return self.store.load({'name': name, 'layers': ['0', 'Слой1'], 'x': 602000, 'y': 2388000, 'last': last, **part(), **more})
 
+    def test_what_is_near_a_window_goes_to_the_sheet(self):
+        self.load()
+        plan, = self.store.drawings()
+        found = list(self.store.near(plan, (601995, 602020, 2387990, 2388010)))
+        self.assertEqual([item[0] for item in found], ['line', 'line', 'text'])
+        self.assertEqual(found[0][1][-1], (602010, 2388005))
+        self.assertEqual(found[1][1][0], found[1][1][-1])      # closed
+        self.assertEqual(found[2][3:5], ('Школа\nд. 5', 0.86))
+        self.assertEqual(list(self.store.near(plan, (0, 10, 0, 10))), [])
+        # Another plane: turned by a quarter.
+        turned = list(self.store.near(plan, (601995, 602020, 2387990, 2388010), lambda n, e: (e, -n)))
+        self.assertAlmostEqual(turned[2][5] - found[2][5], math.pi / 2)
+
+    def test_nine_places_are_enough_for_another_zone(self):
+        convert, locator = self.geo.convert, self.geo.locator
+        here, there = ({'system': name, 'dx': 0.0, 'dy': 0.0, 'dh': 0.0} for name in ('msk22-2', 'msk22-1'))
+        x, y = convert(here, 53.4, 83.8, 200.0)[:2]
+        back = locator(here, 53.4, 83.8, 200.0)
+        exact = lambda n, e: convert(there, *back(n, e), 200.0)[:2]
+        place = self.ns['quick'](exact, (x - 1000, x + 1000, y - 1000, y + 1000))
+        for dn, de in ((-700, 300), (512, -913), (999, 999)):
+            self.assertLess(math.dist(place(x + dn, y + de), exact(x + dn, y + de)), 0.002)
+
     def test_a_plan_comes_in_parts_and_a_newer_one_replaces_it(self):
         self.assertEqual((self.store.drawings(), list(self.folder.iterdir())), ([], []))
         number = self.load(last=False)
