@@ -195,3 +195,27 @@ test("several marks are calculated, looked at, and only then saved", async ({
   await expect(page.getByRole("row", { name: /^A 7 .*0\.004/ })).toBeVisible();
   await axe(page);
 });
+
+test("a break is begun and ended in the cabinet", async ({ page }) => {
+  const data = fixture("/api/rovers/live"),
+    sent = [];
+  data.items[0].rest = 0;
+  await page.route("**/api/rovers/live", (route) =>
+    route.fulfill({ json: data }),
+  );
+  await page.route("**/api/rovers/1/break", (route) => {
+    const { on } = route.request().postDataJSON();
+    sent.push(on);
+    data.items[0].rest = on ? 1_800_000_000 : 0;
+    return route.fulfill({
+      json: { message: on ? "The break has begun" : "The survey goes on" },
+    });
+  });
+  await page.goto("/rovers");
+  await page.getByRole("tab", { name: "Now" }).click();
+  await page.getByRole("button", { name: "Break", exact: true }).click();
+  await expect(page.getByText(/A break since .*not recorded/)).toBeVisible();
+  await page.getByRole("button", { name: "Go on" }).click();
+  await expect(page.getByText(/A break since/)).toHaveCount(0);
+  expect(sent).toEqual([true, false]);
+});

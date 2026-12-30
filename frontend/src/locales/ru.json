@@ -1911,5 +1911,13 @@
   "To add a person, ask to press any button of the bot in the chat: the name appears here.": "Чтобы добавить человека, попросите его нажать любую кнопку бота в чате: имя появится здесь.",
   "Add {0}": "Добавить: {0}",
   "Every line must begin with the number of a person in Telegram, then a name": "Каждая строка должна начинаться с номера человека в Telegram, потом имя",
-  "The hour of the report must be between 0 and 23": "Час отчёта должен быть от 0 до 23"
+  "The hour of the report must be between 0 and 23": "Час отчёта должен быть от 0 до 23",
+  "Break": "Перерыв",
+  "Go on": "Продолжить",
+  "A break since {0}: points are not recorded.": "Перерыв с {0}: точки не записываются.",
+  "The break has begun": "Перерыв начат",
+  "The survey goes on": "Съёмка продолжается",
+  "{0} began a break of rover {1} in Telegram": "{0}: начат перерыв ровера {1} в Telegram",
+  "{0} ended the break of rover {1} in Telegram": "{0}: закончен перерыв ровера {1} в Telegram",
+  "{0} began or ended a break of rover {1}": "{0}: начат или закончен перерыв ровера {1}"
 }
