@@ -1919,5 +1919,7 @@
   "The survey goes on": "Съёмка продолжается",
   "{0} began a break of rover {1} in Telegram": "{0}: начат перерыв ровера {1} в Telegram",
   "{0} ended the break of rover {1} in Telegram": "{0}: закончен перерыв ровера {1} в Telegram",
-  "{0} began or ended a break of rover {1}": "{0}: начат или закончен перерыв ровера {1}"
+  "{0} began or ended a break of rover {1}": "{0}: начат или закончен перерыв ровера {1}",
+  "{0} deleted point {1} in Telegram": "{0}: удалена точка {1} в Telegram",
+  "{0} brought point {1} back in Telegram": "{0}: возвращена точка {1} в Telegram"
 }

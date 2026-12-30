@@ -127,6 +127,8 @@ const EVENTS = [
     ["point renamed to (.+)", "{0} renamed a point to {1} in Telegram"],
     ["object begun: (.+)", "{0} began the object {1} in Telegram"],
     ["object renamed to (.+)", "{0} renamed an object to {1} in Telegram"],
+    ["point (.+) deleted", "{0} deleted point {1} in Telegram"],
+    ["point (.+) brought back", "{0} brought point {1} back in Telegram"],
     ["point (.+) is: (.+)", "{0} chose what point {1} is in Telegram: {2}"],
     ["line of new points: (.+)", "{0} chose the line {1} in Telegram"],
     [
