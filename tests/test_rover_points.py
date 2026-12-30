@@ -264,6 +264,36 @@ class RoverPointTests(unittest.TestCase):
         self.store.gone(1)
         self.assertEqual((self.store.points()[0]['name'], self.store.points()[0]['code']), ('2', 'fence'))
 
+    def test_a_deleted_point_comes_back_and_its_number_is_not_given_again(self):
+        self.store.configure(1, {'record': True})
+        self.stay()
+        first = self.store.points()[0]
+        self.assertTrue(self.store.drop(first['id']))
+        self.assertEqual((self.store.points(), self.store.surveys()), ([], []))
+        self.stay()     # still on the same place: nothing new
+        self.assertEqual(self.store.points(), [])
+        self.walk(0, 10, 10)
+        self.stay(10)
+        second = self.store.points()[0]
+        self.assertGreater(second['id'], first['id'])
+        self.assertTrue(self.store.bring_back(first['id']))
+        self.assertFalse(self.store.bring_back(first['id']))
+        self.assertEqual({row['id'] for row in self.store.points()}, {first['id'], second['id']})
+        self.assertFalse(self.store.drop(999))
+
+    def test_the_line_before_a_point(self):
+        self.store.configure(1, {'record': True})
+        for at in (0, 10, 20):
+            self.walk(at - 10, at, 10)
+            self.stay(at)
+        ids = sorted(row['id'] for row in self.store.points())
+        self.assertIsNone(self.store.line_before(ids[2]))
+        self.store.begin_line(ids[0], 'fence', 'Fence')
+        self.assertEqual(self.store.line_before(ids[2]), ('Fence', ids[0]))
+        self.store.begin_line(ids[1], 'building', 'House')     # a closed one is finished
+        self.assertEqual(self.store.line_before(ids[2]), ('Fence', ids[0]))
+        self.assertIsNone(self.store.line_before(ids[0]))
+
     def test_a_break_stops_the_points_until_the_return(self):
         self.store.configure(1, {'record': True, 'apart': 100000})
         self.stay()

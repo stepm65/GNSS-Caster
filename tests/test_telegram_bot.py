@@ -42,7 +42,7 @@ class BotTests(unittest.TestCase):
                          surveys=lambda number=None, limit=9: [item for item in self.objects if number in (None, item['id'])][:limit],
                          begin=Mock(return_value=4), begin_from=Mock(return_value=4), change=Mock(return_value=True), set_code=Mock(), set_kind=Mock(), go_on=Mock(),
                          begin_line=Mock(return_value='Fence 2'), lines_of=lambda i: [('a&b', 9), ('Wall', 8)], point=lambda i: (POINT if i == 9 else None, {}),
-                         configure=Mock(return_value={'pole': 2.086}), rename=Mock(), file=Mock(), rest=Mock(return_value=True), resume=Mock(return_value=1500), day=lambda since, until: self.day)
+                         configure=Mock(return_value={'pole': 2.086}), rename=Mock(), file=Mock(), drop=Mock(return_value=True), bring_back=Mock(return_value=True), rest=Mock(return_value=True), resume=Mock(return_value=1500), day=lambda since, until: self.day)
         self.day = {'points': 12, 'rovers': [{'rover': 'r <1>', 'first': 1_800_000_000, 'last': 1_800_020_000, 'points': 12, 'seconds': 14400, 'fixed': 13900, 'metres': 5320}],
                     'objects': [{**self.objects[0], 'today': 11, 'drawn': 2}, {**self.objects[1], 'today': 1, 'drawn': 0}]}
         app = ModuleType('app')
@@ -256,7 +256,7 @@ class BotTests(unittest.TestCase):
         self.assertIn('new', str(self.tap('home', 'group', 9, 6)[-1][1]['reply_markup']))
         self.ask_and_say('new', 'House', 'group', 9, 6)
         self.survey.begin.assert_called_once()
-        for path in ('server', 'events', 'quiet:60', 'record:3:0', 'pole:3', 'ask:restart', 'backup', 'stations', 'rover:3'):
+        for path in ('server', 'events', 'quiet:60', 'record:3:0', 'ask:restart', 'backup', 'stations', 'rover:3'):
             answer = self.tap(path, 'group', 9, 6)
             self.assertEqual([method for method, _ in answer], ['answerCallbackQuery'], path)
             self.assertIn('administrator', answer[0][1]['text'])
@@ -265,6 +265,45 @@ class BotTests(unittest.TestCase):
         self.survey.configure.assert_not_called()
         self.settings['points'] = False
         self.assertIn('switched off', str(self.tap('new', 'group', 9, 6)))
+
+    def test_a_crew_deletes_a_wrong_point_and_brings_it_back(self):
+        self.settings.update(chat_id='6', crew=True)
+        self.answers['getChatMember'] = {'ok': True, 'result': {'status': 'member'}}
+        tap = lambda path: str(self.tap(path, 'group', 9, 6))
+        self.assertIn('erase:9', tap('drop:9'))
+        self.survey.drop.assert_not_called()
+        old, POINT['started'] = POINT['started'], time.time() - 90000
+        self.addCleanup(POINT.update, started=old)
+        self.assertIn('administrator', tap('erase:9'))
+        self.survey.drop.assert_not_called()
+        POINT['started'] = time.time() - 60
+        self.assertIn('undo:9', tap('erase:9'))
+        self.survey.drop.assert_called_once_with(9)
+        self.assertIn('is back', tap('undo:9'))
+        self.assertIn('point 15 brought back', str(self.journal.call_args_list))
+        self.survey.bring_back.return_value = False
+        self.assertIn('no longer', tap('undo:9'))
+
+    def test_a_crew_finds_the_pole_height_away_from_the_first_screen(self):
+        self.settings.update(chat_id='6', crew=True)
+        self.answers['getChatMember'] = {'ok': True, 'result': {'status': 'member'}}
+        self.answers['sendMessage'] = {'ok': True, 'result': {}}
+        first = str(self.tap('crew', 'group', 9, 6))
+        self.assertNotIn('pole', first.lower())
+        self.assertIn('more', first)
+        self.assertIn('pole:3', str(self.tap('more', 'group', 9, 6)))
+        self.ask_and_say('pole:3', '2.1', 'group', 9, 6)
+        self.survey.configure.assert_called_once_with(3, {'pole': '2.1'})
+
+    def test_a_line_is_ended_or_continued_with_one_tap_under_a_point(self):
+        hint, buttons = self.ns['line_hint'], self.notify.point_buttons
+        row = {**POINT, 'code': 'Fence: 1', 'line': 'Fence: 1'}
+        self.assertEqual(buttons('9' + hint(row), False)[0][0]['callback_data'], 'stop:9')
+        self.assertEqual(hint({**row, 'line': ''}), '')
+        shown = buttons('9' + hint({**row, 'code': '', 'former': ('Fence: 1', 7)}), True)
+        self.assertEqual(shown[0][0], {'text': '➕ Продолжить: Fence: 1', 'callback_data': 'goon:9:7'})
+        self.assertEqual([button['callback_data'] for button in shown[1]], ['line:9', 'kind:9', 'name:9', 'drop:9'])
+        self.assertEqual(len(buttons('9' + hint({**row, 'code': '', 'former': None}), True)), 2)
 
     def test_a_break_and_the_return(self):
         self.settings.update(chat_id='-6', crew=True)
