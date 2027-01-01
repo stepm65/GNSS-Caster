@@ -308,7 +308,7 @@ export function fixture(pathname) {
       system: {
         hostname: "caster.local",
         platform: "Linux",
-        version: "3.29.0",
+        version: "3.30.0",
       },
       resources: {
         cpu_percent: 12.8,
@@ -911,6 +911,29 @@ export function fixture(pathname) {
           ip: "192.168.1.40",
           agent: "Mozilla/5.0 (iPhone) Version/19.0 Safari/604.1",
           current: false,
+        },
+      ],
+    },
+    "/api/rovers/before": {
+      state: "warn",
+      items: [
+        {
+          what: "rover",
+          state: "warn",
+          en: "rover1: No fixed solution: points are not recorded.",
+          ru: "rover1: Нет фиксированного решения: точки не записываются.",
+        },
+        {
+          what: "station",
+          state: "ok",
+          en: "Corrections are coming: BASE",
+          ru: "Поправки идут: BASE",
+        },
+        {
+          what: "plane",
+          state: "note",
+          en: "MSK, without a tie",
+          ru: "МСК, без привязки",
         },
       ],
     },
