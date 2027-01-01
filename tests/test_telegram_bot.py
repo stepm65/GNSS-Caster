@@ -42,8 +42,8 @@ class BotTests(unittest.TestCase):
                          surveys=lambda number=None, limit=9: [item for item in self.objects if number in (None, item['id'])][:limit],
                          begin=Mock(return_value=4), begin_from=Mock(return_value=4), change=Mock(return_value=True), set_code=Mock(), set_kind=Mock(), go_on=Mock(),
                          begin_line=Mock(return_value='Fence 2'), lines_of=lambda i: [('a&b', 9), ('Wall', 8)], point=lambda i: (POINT if i == 9 else None, {}),
-                         configure=Mock(return_value={'pole': 2.086}), rename=Mock(), file=Mock(), targets=lambda: self.lists, seek=lambda key: self.targets.get(key), photo=Mock(return_value=1), drop=Mock(return_value=True), bring_back=Mock(return_value=True), rest=Mock(return_value=True), resume=Mock(return_value=1500), day=lambda since, until: self.day)
-        self.lists, self.targets = [], {}
+                         configure=Mock(return_value={'pole': 2.086}), rename=Mock(), file=Mock(), targets=lambda: self.lists, seek=lambda key: self.targets.get(key), gaps=lambda number: self.gaps, load_targets=Mock(return_value=(2, 3)), photo=Mock(return_value=1), drop=Mock(return_value=True), bring_back=Mock(return_value=True), rest=Mock(return_value=True), resume=Mock(return_value=1500), day=lambda since, until: self.day)
+        self.lists, self.targets, self.gaps = [], {}, []
         self.day = {'points': 12, 'rovers': [{'rover': 'r <1>', 'first': 1_800_000_000, 'last': 1_800_020_000, 'points': 12, 'seconds': 14400, 'fixed': 13900, 'metres': 5320}],
                     'objects': [{**self.objects[0], 'today': 11, 'drawn': 2}, {**self.objects[1], 'today': 1, 'drawn': 0}]}
         app = ModuleType('app')
@@ -376,6 +376,39 @@ class BotTests(unittest.TestCase):
         for more, words in (({}, 'Вынос A1: разница X +1.2, Y -0.4, H +2.0 см'), ({'dh': None}, 'Вынос A1: разница X +1.2, Y -0.4 см')):
             message = self.ns['point_message']({**POINT, 'target': {**target, **more}})
             self.assertIn(words, self.notify.translate_bot(message.partition('\n#point')[0], 'ru'))
+
+    def test_an_object_is_checked_before_the_crew_leaves(self):
+        self.assertIn('Nothing to correct', str(self.tap('check:4')))
+        self.gaps = [('well', [f'w{i}' for i in range(20)]), ('open', ['<дом>'])]
+        text = str(self.tap('check:4'))
+        self.assertIn('Wells without a caption</b>: 20', text)
+        self.assertIn('w14 …', text)
+        self.assertIn('&lt;дом&gt;', text)
+        self.assertIn('check:', str(self.tap('points:o4:0')))
+
+    def test_a_list_of_points_comes_as_a_file_or_a_text(self):
+        self.settings.update(chat_id='-6', crew=True, token='77:x')
+        self.answers['getChatMember'] = {'ok': True, 'result': {'status': 'member'}}
+        self.answers['sendMessage'] = {'ok': True, 'result': {'message_id': 50}}
+        self.notify.fetch_file = fetch = Mock(return_value='К1 1 2 3'.encode('cp1251'))
+        file = {'file_id': 'f', 'file_name': 'Дом 12.txt', 'file_size': 90}
+        send = lambda answer=50, **more: self.give({'message': {'from': {'id': 9}, 'chat': {'id': -6, 'type': 'group'}, 'date': time.time(),
+                                                                **({'reply_to_message': {'message_id': answer, 'from': {'id': 77}}} if answer else {}), **more}})
+        self.assertEqual(send(document=file), [])       # nobody has asked
+        self.assertIn('load', str(self.tap('stake', 'group', 9, -6)))
+        self.assertIn('TXT or CSV', str(self.tap('load', 'group', 9, -6)))
+        self.assertEqual((send(None, document=file), send(49, document=file)), ([], []))
+        self.assertIn('is needed', str(send(document={**file, 'file_name': 'plan.dwg'})))
+        self.survey.load_targets.assert_not_called()
+        self.survey.load_targets.side_effect = ValueError('No points in the list')
+        self.assertIn('No points in the list', str(send(document=file)))
+        self.survey.load_targets.side_effect = None
+        self.assertIn('Points loaded: 3', str(send(document=file)))
+        self.survey.load_targets.assert_called_with('Дом 12', 'К1 1 2 3')
+        self.assertIn('points of a project Дом 12', str(self.journal.call_args_list))
+        self.tap('load', 'group', 9, -6)
+        self.assertIn('Points loaded: 3', str(send(text='К1 1 2 3\nК2 4 5 6')))
+        self.assertEqual(self.survey.load_targets.call_args.args[1], 'К1 1 2 3\nК2 4 5 6')
 
     def test_a_photo_is_an_answer_to_a_point(self):
         self.settings.update(chat_id='6', crew=True, token='77:x')

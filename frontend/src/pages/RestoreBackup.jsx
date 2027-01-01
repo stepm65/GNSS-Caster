@@ -244,6 +244,21 @@ export default function RestoreBackup({ filename, onClose, onStarted }) {
                   : t(
                       "This backup has no rover points. The points on the caster stay.",
                     )}
+                {Object.entries({
+                  "targets.sqlite":
+                    "Lists of points to set out: {0}, not on the caster: {1}.",
+                  "drawings.sqlite": "Old plans: {0}, not on the caster: {1}.",
+                }).map(
+                  ([name, words]) =>
+                    preview.extras?.[name] && (
+                      <Box key={name}>
+                        {t(words, [
+                          preview.extras[name].total,
+                          preview.extras[name].new,
+                        ])}
+                      </Box>
+                    ),
+                )}
               </Alert>
               <Alert severity="info">
                 {t(

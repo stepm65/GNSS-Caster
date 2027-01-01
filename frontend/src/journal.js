@@ -127,6 +127,10 @@ const EVENTS = [
     ["point renamed to (.+)", "{0} renamed a point to {1} in Telegram"],
     ["object begun: (.+)", "{0} began the object {1} in Telegram"],
     ["object renamed to (.+)", "{0} renamed an object to {1} in Telegram"],
+    [
+      "points of a project (.+)",
+      "{0} loaded points of a project {1} in Telegram",
+    ],
     ["photo of point (.+)", "{0} sent a photo of point {1} in Telegram"],
     ["point (.+) deleted", "{0} deleted point {1} in Telegram"],
     ["point (.+) brought back", "{0} brought point {1} back in Telegram"],
@@ -232,6 +236,16 @@ const EVENTS = [
     /^User (.+) sent backup (\S+) to outside storage$/,
     "{0} sent the backup {1} to outside storage",
     "User % sent backup % to outside storage",
+  ],
+  [
+    /^User (.+) sent photos to outside storage$/,
+    "{0} sent photos of points to outside storage",
+    "User % sent photos to outside storage",
+  ],
+  [
+    /^User (.+) brought photos back from outside storage$/,
+    "{0} brought photos of points back from outside storage",
+    "User % brought photos back from outside storage",
   ],
   [
     /^User (.+) brought backup (\S+) back from outside storage$/,

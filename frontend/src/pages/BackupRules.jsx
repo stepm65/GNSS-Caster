@@ -72,7 +72,7 @@ function groups(settings) {
         {
           key: "backup_rover_points",
           type: "boolean",
-          label: "Points and tracks of rovers in the copies",
+          label: "Points, tracks, lists to set out and old plans in the copies",
           wide: true,
           help: "Without encryption, the copy for Telegram gets them only if points are allowed in the bot.",
         },
@@ -442,9 +442,13 @@ export function OutsideCopies({ local, onFetched }) {
           }
           sx={{ mb: 2 }}
         >
-          {task.action === "fetch"
-            ? t("Bringing back {0}", [task.filename])
-            : t("Sending {0}", [task.filename])}
+          {task.action === "photos_send"
+            ? t("Sending photos of points")
+            : task.action === "photos_return"
+              ? `${t("Bringing photos back")} ${task.filename}`
+              : task.action === "fetch"
+                ? t("Bringing back {0}", [task.filename])
+                : t("Sending {0}", [task.filename])}
           {" — "}
           {running
             ? t("in progress")
@@ -492,6 +496,50 @@ export function OutsideCopies({ local, onFetched }) {
           )
         }
       />
+      <Typography variant="h6" component="h3" sx={{ mt: 3, mb: 0.5 }}>
+        {t("Photos of points")}
+      </Typography>
+      <Typography variant="body2" color="text.secondary">
+        {t(
+          "Photos are not in the backups. New ones go to this storage by themselves, encrypted, within half an hour. To return them to a new caster, restore the backup first.",
+        )}
+      </Typography>
+      <Typography sx={{ my: 1.5 }}>
+        {t("On the caster: {0}, not sent yet: {1}", [
+          resource.data.photos?.total || 0,
+          resource.data.photos?.waiting || 0,
+        ])}
+      </Typography>
+      {resource.data.photos?.error && !running && (
+        <Alert severity="warning" sx={{ mb: 1.5 }}>
+          {serverMessage(resource.data.photos.error)}
+        </Alert>
+      )}
+      <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1.5}>
+        {[
+          ["send", "Send new photos", !resource.data.photos?.waiting],
+          ["return", "Bring photos back to the caster", false],
+        ].map(([name, label, idle]) => (
+          <Button
+            key={name}
+            variant="outlined"
+            size="small"
+            disabled={idle || running || action.busy}
+            onClick={() =>
+              action.run(async () => {
+                await api(`${REMOTE}/photos`, {
+                  method: "POST",
+                  body: { action: name },
+                });
+                resource.refresh();
+                return { message: "The transfer has started" };
+              })
+            }
+          >
+            {t(label)}
+          </Button>
+        ))}
+      </Stack>
     </Panel>
   );
 }
