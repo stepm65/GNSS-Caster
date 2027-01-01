@@ -56,6 +56,7 @@ import { Coordinates, far, metres, place, solutions } from "./Field";
 import { MapView } from "./MapView";
 import { PointPhotos } from "./Photos";
 import { SheetForm } from "./Sheet";
+import { VolumeForm } from "./Volume";
 import { KindSelect, kindName, useKinds } from "./Kinds";
 import {
   Lines,
@@ -289,6 +290,11 @@ export default function SurveyMap() {
   );
   const flat =
     every.some((p) => p.x != null) || (data && data.system !== "WGS84");
+  const volume = shown.length === 1 && flat && every.length > 2 && (
+    <Button size="small" onClick={() => setForm("volume")}>
+      {t("Volume")}
+    </Button>
+  );
   const chosen = picked.filter((id) => seen.has(id)),
     card = opened?.point && byId.get(opened.point),
     parcel =
@@ -1293,6 +1299,7 @@ export default function SurveyMap() {
               number(allLines.length),
             ])}
           </Button>
+          {!small && volume}
           {data && (
             <Button
               size="small"
@@ -1327,6 +1334,7 @@ export default function SurveyMap() {
                 {title}
               </Typography>
               {canEdit && <ObjectActions survey={survey} onChange={again} />}
+              {small && volume}
             </Stack>
             {data?.truncated && (
               <Alert severity="info" sx={{ mb: 2 }}>
@@ -1485,6 +1493,14 @@ export default function SurveyMap() {
             });
             return result;
           }}
+        />
+      )}
+      {form === "volume" && shown.length === 1 && (
+        <VolumeForm
+          item={shown[0]}
+          others={survey.items.filter((s) => s.id !== shown[0].id)}
+          lines={allLines}
+          onClose={() => setForm("")}
         />
       )}
       {form === "sheet" && (

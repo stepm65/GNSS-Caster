@@ -31,3 +31,72 @@ export const reach = (way) =>
   [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 5000, 50000].find(
     (r) => way <= r,
   ) || way;
+
+/** The same as along() of the caster: a place by a line [[x, y, h]], and the nearest stake. */
+export const along = (line, rover, step = 0) => {
+  const marks = [0],
+    h = rover.h == null ? null : rover.h;
+  let best = null;
+  line.slice(1).forEach((b, i) => {
+    const a = line[i],
+      north = b[0] - a[0],
+      east = b[1] - a[1],
+      size = Math.hypot(north, east);
+    marks.push(marks[i] + size);
+    if (size < 1e-6) return;
+    const part = Math.max(
+      0,
+      Math.min(
+        1,
+        ((rover.x - a[0]) * north + (rover.y - a[1]) * east) / size ** 2,
+      ),
+    );
+    const way = Math.hypot(
+      a[0] + north * part - rover.x,
+      a[1] + east * part - rover.y,
+    );
+    if (!best || way < best.way - 1e-9)
+      best = {
+        way,
+        i,
+        part,
+        turn: (rover.y - a[1]) * north - (rover.x - a[0]) * east,
+      };
+  });
+  if (!best) return null;
+  const place = (i, part) => {
+    const [a, b] = [line[i], line[i + 1]];
+    return {
+      x: a[0] + (b[0] - a[0]) * part,
+      y: a[1] + (b[1] - a[1]) * part,
+      h: a[2] == null || b[2] == null ? null : a[2] + (b[2] - a[2]) * part,
+    };
+  };
+  const { way, i, part, turn } = best,
+    length = marks.at(-1);
+  const result = {
+    ...aim(place(i, part), { ...rover, h }),
+    station: marks[i] + part * (marks[i + 1] - marks[i]),
+    length,
+    side: way < 0.005 ? 0 : turn > 0 ? 1 : -1,
+    stake: null,
+  };
+  if (step) {
+    const mark = Math.min(
+      Math.round(result.station / step) * step,
+      Math.floor(length / step) * step,
+    );
+    const k = marks.findIndex(
+      (m, n) =>
+        n + 1 < marks.length && marks[n + 1] >= mark - 1e-9 && marks[n + 1] > m,
+    );
+    result.stake = {
+      ...aim(
+        place(k, Math.max(0, (mark - marks[k]) / (marks[k + 1] - marks[k]))),
+        { ...rover, h },
+      ),
+      station: mark,
+    };
+  }
+  return result;
+};

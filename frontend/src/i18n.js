@@ -171,6 +171,10 @@ export function serverMessage(message) {
     ],
     [/^Invalid line of a list: (.+)$/, "This line is not a point: {0}"],
     [
+      /^Too many points for a volume: (\d+)$/,
+      "This object has too many points for a volume: {0}. No more than 6000.",
+    ],
+    [
       /^Too many points for one file: (\d+)\. Choose a shorter period or one rover\.$/,
       "Too many points for one file: {0}. Choose a shorter period or one rover.",
     ],

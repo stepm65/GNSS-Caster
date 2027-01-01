@@ -461,6 +461,33 @@ class BotTests(unittest.TestCase):
         self.tap('agree:2')
         self.survey.agree_targets.assert_called_once_with(2)
 
+    def test_the_bot_leads_along_a_line(self):
+        self.answers['sendMessage'] = {'ok': True, 'result': {'message_id': 70}}
+        targets = [{'id': i, 'name': f'L{i}', 'x': 0.0, 'y': 1.0 * i, 'h': None, 'done': None} for i in range(1, 31)]
+        self.lists = [{'id': 2, 'name': 'Axis', 'same': True, 'check': False, 'targets': targets}]
+        self.assertIn('way:2', str(self.tap('stake')))
+        text = str(self.tap('way:2'))
+        self.assertIn('seek:l1-30', text)
+        self.assertIn('way:2:0:1', text)            # the next page
+        self.assertIn('seek:l5-9', str(self.tap('way:2:5')))
+        self.assertIn('not found', str(self.tap('way:9')))
+        self.targets = {'l5-9': {'name': 'L5 – L9', 'line': [[0.0, 2.0, 0.0], [40.0, 2.0, 4.0]]}}
+        text = self.tap('seek:l5-9')[0][1]
+        self.assertIn('from the beginning <b>1.00 m</b> of 40.00 m', text['text'])
+        self.assertIn('On the line', text['text'])
+        self.assertIn('step:10', text['reply_markup'])
+        self.survey.live = lambda: [{**ROVER, 'x': 8.0, 'y': 1.0}]
+        self.tap('step:10')
+        self.calls.clear()
+        self.bot.lead(time.monotonic() + 10)
+        text, = [params['text'] for method, params in self.calls if method == 'editMessageText']
+        self.assertIn('<b>1.00 m</b>, you are to the left of it', text)
+        self.assertIn('Stake <b>10 m</b>', text)
+        self.assertIn('2.24 m', text)
+        self.tap('halt')
+        self.assertIn('is over', str(self.tap('step:5')))
+        self.assertIn('seek:w9', str(self.tap('line:9')))
+
     def test_guidance_ends_with_its_chat_its_tie_and_its_list(self):
         def start():
             self.calls.clear()

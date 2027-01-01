@@ -367,6 +367,11 @@ const ACTIONS = [
   ["base_stations/bulk_delete", "{0} deleted several stations"],
   ["base_stations/*/update", "{0} changed the station {1}", "name"],
   ["base_stations/*/delete", "{0} deleted the station {1}"],
+  [
+    "base_stations/*/observations",
+    "{0} began or finished a recording of measurements",
+  ],
+  ["observations/*/delete", "{0} deleted a recording of measurements"],
   ["base_stations/*/apply_config", "{0} applied the settings of receiver {1}"],
   ["base_stations/*/command_test", "{0} sent a command to receiver {1}"],
   [
