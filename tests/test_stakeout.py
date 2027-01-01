@@ -1,4 +1,5 @@
 """Points of a project: reading a list, the way to a point, what is set out."""
+import json
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace as NS
@@ -71,6 +72,22 @@ class StakeoutTests(unittest.TestCase):
         self.assertEqual((go['north'], go['east'], go['way'], go['up']), (3.0, -4.0, 5.0, 0.5))
         self.assertAlmostEqual(go['turn'], 306.87, places=2)
         self.assertIsNone(self.ns['aim']({'x': 1, 'y': 1, 'h': None}, 0, 0, 3)['up'])
+
+    def test_a_place_by_a_line(self):
+        for case in json.loads((Path(__file__).parent / 'lines.json').read_text()):      # the page counts the same
+            with self.subTest(case):
+                go = self.ns['along']([tuple(p) for p in case['line']], *case['place'], case['step'])
+                for key in ('way', 'station', 'length'):
+                    self.assertAlmostEqual(go[key], case[key], places=4)
+                self.assertEqual(go['side'], case['side'])
+                self.assertEqual(None if go['up'] is None else round(go['up'], 6), case['up'])
+                if 'stake' in case:
+                    self.assertEqual(go['stake']['station'], case['stake'])
+                    self.assertAlmostEqual(go['stake']['way'], case['stakeWay'], places=3)
+                else:
+                    self.assertIsNone(go['stake'])
+        with self.assertRaisesRegex(ValueError, 'Invalid line'):
+            self.ns['along']([(1, 1, 1), (1, 1, 1)], 0, 0)
 
     def test_the_latest_point_near_a_target_tells_how_it_is_set_out(self):
         targets = [{'id': 1, 'x': 100.0, 'y': 200.0, 'h': 50.0, 'loaded': 10}, {'id': 2, 'x': 100.7, 'y': 200.0, 'h': None, 'loaded': 10}]

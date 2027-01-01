@@ -22,6 +22,7 @@ import BluetoothSearching from "@mui/icons-material/BluetoothSearching";
 import ArrowBack from "@mui/icons-material/ArrowBack";
 import { Session } from "../session";
 import { Quality } from "./Quality";
+import Observations from "./Observations";
 import { api } from "../api";
 import { useAction, useResource, useUnsavedChanges } from "../hooks";
 import {
@@ -954,6 +955,7 @@ function StationDetail({ id }) {
         <Tab label={t("Receiver console")} />
         <Tab label={t("Command history")} />
         <Tab label={t("Config versions")} />
+        <Tab label="RINEX" />
       </Tabs>
       {tab === 0 && (
         <GridBox>
@@ -985,6 +987,7 @@ function StationDetail({ id }) {
       {tab === 3 && <Console id={id} canEdit={canEdit} />}
       {tab === 4 && <Commands id={id} />}
       {tab === 5 && <Versions id={id} onUpdated={refresh} />}
+      {tab === 6 && <Observations id={id} />}
       {editor && station && (
         <StationEditor
           station={station}

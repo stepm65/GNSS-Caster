@@ -3,10 +3,12 @@ import {
   Alert,
   Box,
   Button,
+  Checkbox,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControlLabel,
   MenuItem,
   Stack,
   TextField,
@@ -26,7 +28,7 @@ import {
   ResourceState,
   number,
 } from "../components";
-import { aim, reach, side } from "../aim";
+import { aim, along, reach, side } from "../aim";
 import { metres, solutions } from "./Field";
 
 const NEAR = 0.02; // metres: on the spot
@@ -41,11 +43,16 @@ const long = (value) =>
     : t("{0} m", [metres(value, value >= 100 ? 0 : 2)]);
 
 /** The rover around the target: north is up, the target stands in the middle. */
-function Sight({ go, tone }) {
+function Sight({ go, tone, line, rover }) {
   const size = reach(go.way),
     r = 88,
     x = 100 - (go.east / size) * r,
     y = 100 + (go.north / size) * r;
+  // The line on the picture, whose middle is the place to go to.
+  const path = line?.map(
+    ([n, e]) =>
+      `${100 + ((e - rover.y - go.east) / size) * r},${100 - ((n - rover.x - go.north) / size) * r}`,
+  );
   return (
     <Box
       component="svg"
@@ -71,6 +78,20 @@ function Sight({ go, tone }) {
           ])}
         </text>
       </g>
+      {path && (
+        <>
+          <clipPath id="sight">
+            <circle cx="100" cy="100" r={r} />
+          </clipPath>
+          <polyline
+            points={path.join(" ")}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            clipPath="url(#sight)"
+          />
+        </>
+      )}
       <line x1={x} y1={y} x2="100" y2="100" stroke={tone} strokeWidth="2.5" />
       <path
         d="M100 92V108M92 100H108"
@@ -82,21 +103,47 @@ function Sight({ go, tone }) {
   );
 }
 
+const STEPS = [0, 5, 10, 20, 50, 100];
+
 function Guide({ target, rover, onStop }) {
+  const [step, setStep] = useState(0);
   const sees =
     rover?.online && rover.fresh && rover.x != null && rover.fix?.quality;
-  const go = sees ? aim(target, rover) : null,
+  const by = sees && target.line ? along(target.line, rover, step) : null,
+    go = by ? by.stake || by : sees ? aim(target, rover) : null,
     there = go && go.way <= NEAR,
     fixed = sees && rover.fix.quality === 4,
     tone = there ? "#1f9d6b" : fixed ? "#2f7fd6" : "#d97706";
   return (
     <Panel
       sx={{ mb: 3 }}
-      title={t("To the point {0}", [target.name])}
+      title={t(target.line ? "Along the line {0}" : "To the point {0}", [
+        target.name,
+      ])}
       action={
-        <Button size="small" variant="outlined" onClick={onStop}>
-          {t("Stop")}
-        </Button>
+        <Stack direction="row" spacing={1}>
+          {target.line && (
+            <TextField
+              select
+              size="small"
+              label={t("Stakes")}
+              value={step}
+              onChange={(e) => setStep(Number(e.target.value))}
+              sx={{ minWidth: 130 }}
+            >
+              {STEPS.map((size) => (
+                <MenuItem key={size} value={size}>
+                  {size
+                    ? t("every {0} m", [number(size)])
+                    : t("without stakes")}
+                </MenuItem>
+              ))}
+            </TextField>
+          )}
+          <Button size="small" variant="outlined" onClick={onStop}>
+            {t("Stop")}
+          </Button>
+        </Stack>
       }
     >
       {!go ? (
@@ -114,9 +161,25 @@ function Guide({ target, rover, onStop }) {
             gridTemplateColumns: { xs: "1fr", sm: "minmax(0, 330px) 1fr" },
           }}
         >
-          <Sight go={go} tone={tone} />
+          <Sight go={go} tone={tone} line={target.line} rover={rover} />
           {/* On a phone the numbers stand above the picture. */}
           <Box sx={{ order: { xs: -1, sm: 0 } }}>
+            {by && (
+              <Typography sx={{ fontSize: "1.1rem", mb: 1 }}>
+                {t("From the beginning {0} of {1}", [
+                  t("{0} m", [metres(by.station, 2)]),
+                  t("{0} m", [metres(by.length, 2)]),
+                ])}
+                {by.stake && (
+                  <>
+                    <br />
+                    {t("To the line {0}", [long(by.way)])}
+                    <br />
+                    {t("Stake {0}:", [t("{0} m", [number(by.stake.station)])])}
+                  </>
+                )}
+              </Typography>
+            )}
             <Typography
               variant="h3"
               component="p"
@@ -126,7 +189,12 @@ function Guide({ target, rover, onStop }) {
               {there ? t("{0} cm", [metres(go.way * 100, 1)]) : long(go.way)}
             </Typography>
             <Typography variant="h6" component="p" sx={{ mb: 2 }}>
-              {there ? t("On the spot") : t(side(go.turn))}
+              {there
+                ? t(by && !by.stake ? "On the line" : "On the spot")
+                : t(side(go.turn))}
+              {by?.side && !there
+                ? `, ${t(by.side > 0 ? "you are to the right of the line" : "you are to the left of the line")}`
+                : ""}
             </Typography>
             <Typography sx={{ fontSize: "1.1rem" }}>
               {t(go.north >= 0 ? "North {0}" : "South {0}", [
@@ -243,6 +311,57 @@ function Understood({ seen, onLayout, busy }) {
         </Alert>
       )}
     </>
+  );
+}
+
+/** From which point of the list to which the line goes. */
+function LineForm({ list, onClose, onLead }) {
+  const [from, setFrom] = useState(list.targets[0].id),
+    [to, setTo] = useState(list.targets.at(-1).id),
+    [straight, setStraight] = useState(false);
+  const pick = (label, value, act) => (
+    <TextField
+      select
+      fullWidth
+      label={label}
+      value={value}
+      onChange={(e) => act(Number(e.target.value))}
+      sx={{ mb: 2 }}
+    >
+      {list.targets.map((item) => (
+        <MenuItem key={item.id} value={item.id}>
+          {item.name}
+        </MenuItem>
+      ))}
+    </TextField>
+  );
+  return (
+    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+      <DialogTitle>{t("Along a line")}</DialogTitle>
+      <DialogContent dividers>
+        {pick(t("From the point"), from, setFrom)}
+        {pick(t("To the point"), to, setTo)}
+        <FormControlLabel
+          control={
+            <Checkbox
+              checked={straight}
+              onChange={(e) => setStraight(e.target.checked)}
+            />
+          }
+          label={t("Straight, without the points between them")}
+        />
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>{t("Cancel")}</Button>
+        <Button
+          variant="contained"
+          disabled={from === to}
+          onClick={() => onLead(`${straight ? "d" : "l"}${from}-${to}`)}
+        >
+          {t("Lead")}
+        </Button>
+      </DialogActions>
+    </Dialog>
   );
 }
 
@@ -386,7 +505,10 @@ export default function Stakeout() {
   const [asked] = useState(() =>
     Number(new URLSearchParams(location.search).get("point")),
   );
-  const [chosen, setChosen] = useState(asked ? `p${asked}` : ""),
+  const [chosen, setChosen] = useState(() => {
+      const line = new URLSearchParams(location.search).get("line");
+      return asked ? `p${asked}` : /^w\d+(-\d+)?$/.test(line) ? line : "";
+    }),
     [picked, setPicked] = useState(null),
     [who, setWho] = useState(""),
     [form, setForm] = useState("");
@@ -394,6 +516,10 @@ export default function Stakeout() {
     live = useResource("/api/rovers/live", chosen ? 1000 : 5000),
     measured = useResource(
       asked ? `/api/rovers/points?ids=${asked}` : null,
+      10000,
+    ),
+    way = useResource(
+      /^[ldw]/.test(chosen) ? `/api/rovers/way/${chosen}` : null,
       10000,
     );
   const lists = resource.data?.lists || [],
@@ -403,12 +529,19 @@ export default function Stakeout() {
   const target =
     chosen[0] === "p"
       ? measured.data?.items?.[0]
-      : lists
-          .filter((l) => l.same)
-          .flatMap((l) => l.targets)
-          .find((item) => `t${item.id}` === chosen);
+      : chosen[0] !== "t"
+        ? !way.error && way.data
+        : lists
+            .filter((l) => l.same)
+            .flatMap((l) => l.targets)
+            .find((item) => `t${item.id}` === chosen);
   // Numbers of two ties must never meet: the page waits until both are of one.
-  const source = chosen[0] === "p" ? measured.data : resource.data,
+  const source =
+      chosen[0] === "p"
+        ? measured.data
+        : chosen[0] === "t"
+          ? resource.data
+          : way.data,
     agreed = source?.tie === live.data?.tie;
   const away = (item) =>
     rover?.fresh && rover.x != null ? aim(item, rover).way : null;
@@ -460,7 +593,7 @@ export default function Stakeout() {
         </Alert>
       )}
       {target &&
-        target.x != null &&
+        (target.line || target.x != null) &&
         (agreed ? (
           <Guide target={target} rover={rover} onStop={() => setChosen("")} />
         ) : (
@@ -470,7 +603,11 @@ export default function Stakeout() {
         ))}
       {chosen &&
         !target &&
-        (chosen[0] === "t" ? resource.data : measured.data) && (
+        (chosen[0] === "p"
+          ? measured.data
+          : chosen[0] === "t"
+            ? resource.data
+            : way.error) && (
           <Alert
             severity="warning"
             sx={{ mb: 3 }}
@@ -525,6 +662,14 @@ export default function Stakeout() {
                   number(list.targets.length),
                 ])}
               </Typography>
+              <Button
+                size="small"
+                variant="outlined"
+                disabled={!list.same || list.targets.length < 2}
+                onClick={() => setForm("line")}
+              >
+                {t("Along a line")}
+              </Button>
               <Button
                 size="small"
                 href={`/api/rovers/targets/${list.id}/file?format=csv`}
@@ -620,6 +765,17 @@ export default function Stakeout() {
           </>
         )}
       </Panel>
+      {form === "line" && list && (
+        <LineForm
+          list={list}
+          onClose={() => setForm("")}
+          onLead={(key) => {
+            setChosen(key);
+            setForm("");
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+        />
+      )}
       {form === "load" && (
         <LoadForm
           onClose={() => setForm("")}

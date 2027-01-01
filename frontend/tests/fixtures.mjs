@@ -308,7 +308,7 @@ export function fixture(pathname) {
       system: {
         hostname: "caster.local",
         platform: "Linux",
-        version: "3.30.0",
+        version: "3.31.0",
       },
       resources: {
         cpu_percent: 12.8,
@@ -911,6 +911,28 @@ export function fixture(pathname) {
           ip: "192.168.1.40",
           agent: "Mozilla/5.0 (iPhone) Version/19.0 Safari/604.1",
           current: false,
+        },
+      ],
+    },
+    "/api/base_stations/1/observations": {
+      now: now + 7200,
+      intervals: [1, 5, 10, 15, 30],
+      hours: [1, 2, 4, 6, 12, 24, 72],
+      items: [
+        {
+          name: "20270101_080000_1",
+          base_id: 1,
+          title: "База 88",
+          interval: 30,
+          started: now - 30000,
+          until: now - 8400,
+          ended: now - 8400,
+          why: "",
+          epochs: 720,
+          first: 1482000000000,
+          last: 1482021600000,
+          size: 900000,
+          about: { marker: "База 88", antenna: "", height: 0 },
         },
       ],
     },

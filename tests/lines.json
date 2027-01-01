@@ -1,0 +1,7 @@
+[
+  {"line": [[0, 0, 10], [10, 0, 12]], "place": [4, 1, 10], "step": 0, "way": 1, "side": 1, "station": 4, "length": 10, "up": 0.8},
+  {"line": [[0, 0, 10], [10, 0, 12]], "place": [4, -1, 12], "step": 5, "way": 1, "side": -1, "station": 4, "length": 10, "up": -1.2, "stake": 5, "stakeWay": 1.4142},
+  {"line": [[0, 0, null], [10, 0, 12]], "place": [-3, 4, 1], "step": 5, "way": 5, "side": 1, "station": 0, "length": 10, "up": null, "stake": 0, "stakeWay": 5},
+  {"line": [[0, 0, 0], [10, 0, 0], [10, 0, 0], [10, 7, 7]], "place": [11, 6, 6], "step": 10, "way": 1, "side": -1, "station": 16, "length": 17, "up": 0, "stake": 10, "stakeWay": 6.0828},
+  {"line": [[602000, 2388000, 1], [602000, 2388003, 1]], "place": [602000, 2388002, 1], "step": 50, "way": 0, "side": 0, "station": 2, "length": 3, "up": 0, "stake": 0, "stakeWay": 2}
+]

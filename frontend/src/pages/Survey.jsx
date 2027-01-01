@@ -621,6 +621,26 @@ export function Lines({
             label: "Area (m²)",
             render: (r) => (r.area ? metres(r.area, 1) : "—"),
           },
+          {
+            key: "lead",
+            label: "On the ground",
+            render: (r) => {
+              const line = lines.find((other) => lineKey(other) === r.key);
+              return line && points[0]?.x != null ? (
+                <Button
+                  size="small"
+                  href={`/stakeout?line=w${line.ids[0]}-${line.ids.at(-1)}`}
+                  aria-label={t("Lead along the line {0}", [
+                    r.code || t("Without a line"),
+                  ])}
+                >
+                  {t("Lead")}
+                </Button>
+              ) : (
+                "—"
+              );
+            },
+          },
         ]}
       />
     </Box>
