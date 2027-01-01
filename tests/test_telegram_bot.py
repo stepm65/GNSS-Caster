@@ -38,6 +38,7 @@ class BotTests(unittest.TestCase):
         self.objects = [{'id': 4, 'name': 'Shed <1>', 'code': '', 'now': [('r1', 'x<1>')], 'started': 1_800_000_000, 'ended': 1_800_000_900, 'points': 11,
                          'rovers': ['r'], 'distance': 120.0},
                         {'id': 3, 'name': '', 'code': 'c', 'now': [], 'started': 1_800_000_000, 'ended': 1_800_000_900, 'points': 1, 'rovers': [], 'distance': None}]
+        self.before = {'state': 'bad', 'items': [{'what': 'station', 'state': 'bad', 'en': 'B <1>: down', 'ru': 'B <1>: нет'}]}
         self.tie = 's#1'
         self.seen = {'swap': 'nyxh', 'options': ['nyxh'], 'flat': 1, 'twins': 0, 'far': {'name': 'Z', 'metres': 5000}, 'count': 3, 'exists': False,
                      'rows': [{'name': 'К<1>', 'x': 1.0, 'y': 2.0, 'h': None, 'code': '45'}]}
@@ -45,7 +46,7 @@ class BotTests(unittest.TestCase):
                          surveys=lambda number=None, limit=9: [item for item in self.objects if number in (None, item['id'])][:limit],
                          begin=Mock(return_value=4), begin_from=Mock(return_value=4), change=Mock(return_value=True), set_code=Mock(), set_kind=Mock(), go_on=Mock(),
                          begin_line=Mock(return_value='Fence 2'), lines_of=lambda i: [('a&b', 9), ('Wall', 8)], point=lambda i: (POINT if i == 9 else None, {}),
-                         configure=Mock(return_value={'pole': 2.086}), rename=Mock(), file=Mock(), targets=lambda: self.lists, seek=lambda key: self.targets.get(key), gaps=lambda number: self.gaps, load_targets=Mock(return_value=(2, 3)), preview_targets=Mock(side_effect=lambda name, text, layout=None: {**self.seen, 'layout': layout or 'nxyh'}), agree_targets=Mock(return_value=True), tie=lambda: self.tie, photo=Mock(return_value=1), drop=Mock(return_value=True), bring_back=Mock(return_value=True), rest=Mock(return_value=True), resume=Mock(return_value=1500), day=lambda since, until: self.day)
+                         configure=Mock(return_value={'pole': 2.086}), rename=Mock(), file=Mock(), targets=lambda: self.lists, seek=lambda key: self.targets.get(key), gaps=lambda number: self.gaps, before=lambda: self.before, load_targets=Mock(return_value=(2, 3)), preview_targets=Mock(side_effect=lambda name, text, layout=None: {**self.seen, 'layout': layout or 'nxyh'}), agree_targets=Mock(return_value=True), tie=lambda: self.tie, photo=Mock(return_value=1), drop=Mock(return_value=True), bring_back=Mock(return_value=True), rest=Mock(return_value=True), resume=Mock(return_value=1500), day=lambda since, until: self.day)
         self.lists, self.targets, self.gaps = [], {}, []
         self.day = {'points': 12, 'rovers': [{'rover': 'r <1>', 'first': 1_800_000_000, 'last': 1_800_020_000, 'points': 12, 'seconds': 14400, 'fixed': 13900, 'metres': 5320}],
                     'objects': [{**self.objects[0], 'today': 11, 'drawn': 2}, {**self.objects[1], 'today': 1, 'drawn': 0}]}
@@ -109,7 +110,7 @@ class BotTests(unittest.TestCase):
     def test_every_screen_opens_in_both_languages_and_fits_telegram(self):
         for language in ('en', 'ru'):
             self.settings['language'] = language
-            for path in ('home', 'stations', 'rovers', 'rover:3', 'points', 'points:7:0', 'points:o3:0', 'objects', 'pick', 'point:9', 'report', 'report:3', 'server', 'events', 'mute',
+            for path in ('home', 'before', 'stations', 'rovers', 'rover:3', 'points', 'points:7:0', 'points:o3:0', 'objects', 'pick', 'point:9', 'report', 'report:3', 'server', 'events', 'mute',
                          'ask:reboot', 'help', 'ready', 'status', 'restart'):
                 with self.subTest(path, language=language):
                     answer, shown = self.tap(path)
@@ -438,6 +439,14 @@ class BotTests(unittest.TestCase):
         tap('put:no')
         self.assertEqual(self.survey.load_targets.call_count, 2)
         self.assertEqual(self.bot.drafts, {})
+
+    def test_the_crew_checks_everything_before_it_leaves(self):
+        self.settings.update(chat_id='-6', crew=True, token='77:x', language='ru')
+        self.answers['getChatMember'] = {'ok': True, 'result': {'status': 'member'}}
+        self.assertIn('before', str(self.tap('crew', 'group', 9, -6)))
+        text = str(self.tap('before', 'group', 9, -6))
+        self.assertIn('Выезжать рано', text)
+        self.assertIn('B &lt;1&gt;: нет', text)
 
     def test_a_list_waits_for_a_check_after_another_tie(self):
         self.settings.update(chat_id='-6', crew=True, token='77:x')

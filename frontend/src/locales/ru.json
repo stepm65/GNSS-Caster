@@ -2054,5 +2054,15 @@
   "Damaged files: {0}": "Повреждённые файлы: {0}",
   "The same name, but other content: {0}. Those on the caster stay, the ones from the backup are not added.": "С тем же именем, но другим содержимым: {0}. Останутся те, что на кастере, из копии они не добавятся.",
   "Back": "Назад",
-  "Check the list": "Проверить список"
+  "Check the list": "Проверить список",
+  "Before you leave": "Перед выездом",
+  "Too early to leave": "Выезжать рано",
+  "Look at this before you leave": "Посмотрите перед выездом",
+  "Everything is ready": "Всё готово к выезду",
+  "Prevents work": "Мешает работе",
+  "Needs a look": "Нужно посмотреть",
+  "In order": "В порядке",
+  "For information": "Для сведения",
+  "Check again": "Проверить ещё раз",
+  "Open": "Открыть"
 }

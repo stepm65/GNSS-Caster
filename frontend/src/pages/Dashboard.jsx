@@ -1,4 +1,4 @@
-import React, { useContext } from "react";
+import React, { useContext, useState } from "react";
 import { Alert, Box, Button, Stack, Typography } from "@mui/material";
 import CellTower from "@mui/icons-material/CellTower";
 import Refresh from "@mui/icons-material/Refresh";
@@ -6,6 +6,7 @@ import ChevronRight from "@mui/icons-material/ChevronRight";
 import { t, getLocale, serverMessage } from "../i18n";
 import { Session } from "../session";
 import { useResource } from "../hooks";
+import Before from "./Before";
 import {
   DataTable,
   Empty,
@@ -475,6 +476,7 @@ export function Dashboard() {
     bt = useResource("/api/bluetooth/status", 15000),
     ntrip = useResource("/api/ntrip/status", 15000),
     ready = useResource("/api/system/readiness", 30000);
+  const [before, setBefore] = useState(false);
   const stations = health.data?.stations || [],
     res = system.data?.resources || {},
     db = system.data?.database || {};
@@ -492,15 +494,21 @@ export function Dashboard() {
           "Your base stations and field connections, at a glance.",
         )}
         action={
-          <Button
-            variant="outlined"
-            startIcon={<Refresh />}
-            onClick={() => all.forEach((r) => r.refresh())}
-          >
-            {t("Refresh")}
-          </Button>
+          <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap">
+            <Button variant="contained" onClick={() => setBefore(true)}>
+              {t("Before you leave")}
+            </Button>
+            <Button
+              variant="outlined"
+              startIcon={<Refresh />}
+              onClick={() => all.forEach((r) => r.refresh())}
+            >
+              {t("Refresh")}
+            </Button>
+          </Stack>
         }
       />
+      {before && <Before onClose={() => setBefore(false)} />}
       <ResourceState resource={health} />
       <ResourceState resource={system} />
       <ResourceState resource={ntrip} />
