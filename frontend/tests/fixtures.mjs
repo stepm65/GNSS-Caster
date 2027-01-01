@@ -308,7 +308,7 @@ export function fixture(pathname) {
       system: {
         hostname: "caster.local",
         platform: "Linux",
-        version: "3.28.0",
+        version: "3.29.0",
       },
       resources: {
         cpu_percent: 12.8,
@@ -483,6 +483,7 @@ export function fixture(pathname) {
           name: "House",
           system: "msk22-2",
           same: true,
+          check: false,
           loaded: now - 3600,
           targets: [
             { id: 11, name: "A1", x: 602012.0, y: 2388020.0, h: 135.2 },
@@ -849,7 +850,7 @@ export function fixture(pathname) {
         secrets_set: ["access_key", "secret_key"],
       },
       encryption_ready: true,
-      photos: { total: 12, waiting: 3, error: "" },
+      photos: { total: 12, waiting: 3, error: "", result: null },
       task: { status: "idle" },
       public_key: "",
       state: {

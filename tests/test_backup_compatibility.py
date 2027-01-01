@@ -184,7 +184,7 @@ class CompatibilityTests(unittest.TestCase):
                 known = 3 if name.startswith('targets') else 2
                 result = backup.preview_archive(self.archive(), self.target, '3.4.1')
                 self.assertTrue(result['compatible'])
-                self.assertEqual(result['extras'][name], {'total': known, 'new': known - 1})
+                self.assertEqual(result['extras'][name], {'total': known, 'new': known - 1, 'other': 1})
                 for expected in ({'added': known - 1, 'kept': 1}, {'added': 0, 'kept': known}):
                     self.assertEqual(backup.merge_extra(self.payload/name, self.root/name), expected)
                 whole, part, link = (backup.EXTRAS[name][key] for key in ('whole', 'part', 'link'))

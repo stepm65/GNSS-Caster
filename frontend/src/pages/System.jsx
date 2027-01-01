@@ -103,6 +103,7 @@ const groups = [
       }),
       field("telegram_send_backup", "boolean", {
         label: "Send backup files to Telegram",
+        help: "Only encrypted copies are sent. Without encryption the bot only tells that the copy is ready.",
       }),
       field("telegram_points", "boolean", {
         label: "Points and coordinates in the bot",

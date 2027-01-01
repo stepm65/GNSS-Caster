@@ -6,6 +6,7 @@ import {
   Button,
   LinearProgress,
   Stack,
+  TextField,
   ToggleButton,
   ToggleButtonGroup,
   Typography,
@@ -404,7 +405,8 @@ export function OutsideCopies({ local, onFetched }) {
     resource = useResource(REMOTE, poll),
     configured = !!resource.data?.config,
     files = useResource(configured ? `${REMOTE}/files` : null, 0),
-    action = useAction();
+    action = useAction(),
+    [older, setOlder] = useState("");
   const task = resource.data?.task || {},
     running = task.status === "running";
   useEffect(() => {
@@ -515,6 +517,21 @@ export function OutsideCopies({ local, onFetched }) {
           {serverMessage(resource.data.photos.error)}
         </Alert>
       )}
+      {resource.data.photos?.result && !running && (
+        <PhotosResult result={resource.data.photos.result} />
+      )}
+      <TextField
+        size="small"
+        type="password"
+        label={t("Old passphrase, if it was changed")}
+        helperText={t(
+          "Needed only to bring back photos sent before the change",
+        )}
+        value={older}
+        onChange={(e) => setOlder(e.target.value)}
+        slotProps={{ htmlInput: { autoComplete: "off" } }}
+        sx={{ display: "block", mb: 1.5 }}
+      />
       <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1.5}>
         {[
           ["send", "Send new photos", !resource.data.photos?.waiting],
@@ -529,7 +546,10 @@ export function OutsideCopies({ local, onFetched }) {
               action.run(async () => {
                 await api(`${REMOTE}/photos`, {
                   method: "POST",
-                  body: { action: name },
+                  body:
+                    name === "return" && older
+                      ? { action: name, passphrase: older }
+                      : { action: name },
                 });
                 resource.refresh();
                 return { message: "The transfer has started" };
@@ -541,6 +561,37 @@ export function OutsideCopies({ local, onFetched }) {
         ))}
       </Stack>
     </Panel>
+  );
+}
+/** What the last return of photos has brought. */
+function PhotosResult({ result }) {
+  const bad = result.closed.length + result.damaged.length + result.lost;
+  return (
+    <Alert severity={bad ? "warning" : "success"} sx={{ mb: 1.5 }}>
+      {t("Photos brought back: {0}, were here already: {1}.", [
+        result.added,
+        result.kept,
+      ])}
+      {result.lost > 0 && (
+        <div>
+          {t(
+            "Photos without a point on this caster: {0}. Restore the backup with the points.",
+            [result.lost],
+          )}
+        </div>
+      )}
+      {result.closed.length > 0 && (
+        <div>
+          {t(
+            "Files that did not open: {0}. They have another passphrase: type the old one and repeat.",
+            [result.closed.length],
+          )}
+        </div>
+      )}
+      {result.damaged.length > 0 && (
+        <div>{t("Damaged files: {0}", [result.damaged.join(", ")])}</div>
+      )}
+    </Alert>
   );
 }
 export default function BackupRules({ settings, onSaved, Form }) {

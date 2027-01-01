@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import {
+  Alert,
   Box,
   Button,
   ButtonBase,
@@ -65,6 +66,13 @@ export function PointPhotos({ name, ids = [], canEdit, onChange }) {
           <DialogTitle>{title(at)}</DialogTitle>
           <DialogContent dividers sx={{ textAlign: "center" }}>
             <Notice value={action.notice} />
+            {sure && (
+              <Alert severity="warning" sx={{ mb: 2, textAlign: "left" }}>
+                {t(
+                  "A copy that was sent to the outside storage stays there, and “Bring photos back” returns it.",
+                )}
+              </Alert>
+            )}
             <Box
               component="img"
               src={address(opened)}
@@ -91,7 +99,7 @@ export function PointPhotos({ name, ids = [], canEdit, onChange }) {
                     : setSure(true)
                 }
               >
-                {t(sure ? "Yes, delete the photo" : "Delete")}
+                {t(sure ? "Yes, delete the photo" : "Delete from the caster")}
               </Button>
             )}
             {ids.length > 1 && (

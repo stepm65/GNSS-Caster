@@ -286,4 +286,36 @@ test("photos of points go outside and come back", async ({ page }) => {
   await expect
     .poll(() => sent)
     .toEqual([{ action: "send" }, { action: "return" }]);
+  await page.getByLabel("Old passphrase, if it was changed").fill("before");
+  await page
+    .getByRole("button", { name: "Bring photos back to the caster" })
+    .click();
+  await expect
+    .poll(() => sent[2])
+    .toEqual({ action: "return", passphrase: "before" });
+});
+
+test("the cabinet tells what the return of photos has brought", async ({
+  page,
+}) => {
+  const remote = structuredClone(fixture("/api/system/backups/remote"));
+  remote.photos.result = {
+    added: 5,
+    kept: 2,
+    lost: 1,
+    closed: ["a"],
+    damaged: ["photos_b.enc"],
+  };
+  await page.route("**/api/system/backups/remote", (route) =>
+    route.fulfill({ json: remote }),
+  );
+  await page.goto("/backups");
+  await expect(
+    page.getByText("Photos brought back: 5, were here already: 2."),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/without a point on this caster: 1/),
+  ).toBeVisible();
+  await expect(page.getByText(/Files that did not open: 1/)).toBeVisible();
+  await expect(page.getByText("Damaged files: photos_b.enc")).toBeVisible();
 });
