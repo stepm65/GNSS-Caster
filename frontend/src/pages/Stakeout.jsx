@@ -171,10 +171,104 @@ function Guide({ target, rover, onStop }) {
   );
 }
 
+const layouts = {
+  nxyh: "Name, X, Y, height",
+  nyxh: "Name, Y, X, height",
+  ncxyh: "Name, code, X, Y, height",
+  ncyxh: "Name, code, Y, X, height",
+  xyh: "X, Y, height",
+  yxh: "Y, X, height",
+  head: "As the heading says",
+  "head-yx": "As the heading says, X and Y the other way",
+};
+
+/** How the lines are understood: a person says whether this is right. */
+function Understood({ seen, onLayout, busy }) {
+  return (
+    <>
+      <Typography sx={{ mb: 1.5 }}>
+        {t("Points in the list: {0}. Compare the first lines with the file.", [
+          number(seen.count),
+        ])}
+      </Typography>
+      <TextField
+        select
+        fullWidth
+        size="small"
+        label={t("What the columns are")}
+        value={seen.layout}
+        disabled={busy || !seen.options.length}
+        onChange={(e) => onLayout(e.target.value)}
+        sx={{ mb: 2 }}
+      >
+        {[seen.layout, ...seen.options].map((key) => (
+          <MenuItem key={key} value={key}>
+            {t(layouts[key])}
+          </MenuItem>
+        ))}
+      </TextField>
+      <DataTable
+        rows={seen.rows.map((row, id) => ({ id, ...row }))}
+        columns={[
+          { key: "name", label: "Point" },
+          { key: "x", label: "X (north)", render: (r) => metres(r.x) },
+          { key: "y", label: "Y (east)", render: (r) => metres(r.y) },
+          { key: "h", label: "H (m)", render: (r) => metres(r.h) },
+          { key: "code", label: "Code", render: (r) => r.code || "—" },
+        ]}
+      />
+      {(seen.far || seen.flat > 0 || seen.twins > 0) && (
+        <Alert severity="warning" sx={{ mt: 2 }}>
+          {seen.far && (
+            <div>
+              {t("The point {0} is {1} away from the others.", [
+                seen.far.name,
+                long(seen.far.metres),
+              ])}
+            </div>
+          )}
+          {seen.flat > 0 && (
+            <div>{t("Points without a height: {0}", [number(seen.flat)])}</div>
+          )}
+          {seen.twins > 0 && (
+            <div>{t("Names that repeat: {0}", [number(seen.twins)])}</div>
+          )}
+        </Alert>
+      )}
+      {seen.exists && (
+        <Alert severity="warning" sx={{ mt: 2 }}>
+          {t(
+            "There is a list with this name. Replace it, or keep both: the new one gets a number.",
+          )}
+        </Alert>
+      )}
+    </>
+  );
+}
+
 function LoadForm({ onClose, onDone }) {
   const action = useAction(),
     [name, setName] = useState(""),
-    [text, setText] = useState("");
+    [text, setText] = useState(""),
+    [seen, setSeen] = useState(null);
+  const look = (layout) =>
+    action.run(
+      () =>
+        api("/api/rovers/targets/preview", {
+          method: "POST",
+          body: layout ? { name, text, layout } : { name, text },
+        }),
+      setSeen,
+    );
+  const load = (same) =>
+    action.run(
+      () =>
+        api("/api/rovers/targets", {
+          method: "POST",
+          body: { name, text, layout: seen.layout, ...(same && { same }) },
+        }),
+      (answer) => onDone(answer.id),
+    );
   const read = async (file) => {
     if (file.size > 1_000_000) {
       action.setNotice({ severity: "error", text: t("The file is too large") });
@@ -200,65 +294,88 @@ function LoadForm({ onClose, onDone }) {
       <DialogTitle>{t("Points of a project")}</DialogTitle>
       <DialogContent dividers>
         <Notice value={action.notice} />
-        <Typography variant="body2" sx={{ mb: 2 }}>
-          {t(
-            "A line for each point: name, X, Y, height. A file of AutoCAD, CREDO or a field program in TXT or CSV fits too. The order of X and Y is found by the base.",
-          )}
-        </Typography>
-        <Button component="label" variant="outlined" sx={{ mb: 2 }}>
-          {t("Choose a file")}
-          <input
-            hidden
-            type="file"
-            accept=".txt,.csv,.dat"
-            aria-label={t("File with points")}
-            onChange={(e) => {
-              const file = e.target.files[0];
-              e.target.value = "";
-              if (file) read(file);
-            }}
-          />
-        </Button>
-        <TextField
-          fullWidth
-          size="small"
-          label={t("Name of the list")}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          slotProps={{ htmlInput: { maxLength: 60 } }}
-          sx={{ mb: 2 }}
-        />
-        <TextField
-          fullWidth
-          multiline
-          minRows={6}
-          maxRows={14}
-          label={t("Points")}
-          placeholder={"1  602010.25  2388015.40  135.20"}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-        />
+        {seen ? (
+          <Understood seen={seen} onLayout={look} busy={action.busy} />
+        ) : (
+          <>
+            <Typography variant="body2" sx={{ mb: 2 }}>
+              {t(
+                "A line for each point: name, X, Y, height. A file of AutoCAD, CREDO or a field program in TXT or CSV fits too. The order of X and Y is found by the base.",
+              )}
+            </Typography>
+            <Button component="label" variant="outlined" sx={{ mb: 2 }}>
+              {t("Choose a file")}
+              <input
+                hidden
+                type="file"
+                accept=".txt,.csv,.dat"
+                aria-label={t("File with points")}
+                onChange={(e) => {
+                  const file = e.target.files[0];
+                  e.target.value = "";
+                  if (file) read(file);
+                }}
+              />
+            </Button>
+            <TextField
+              fullWidth
+              size="small"
+              label={t("Name of the list")}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              slotProps={{ htmlInput: { maxLength: 60 } }}
+              sx={{ mb: 2 }}
+            />
+            <TextField
+              fullWidth
+              multiline
+              minRows={6}
+              maxRows={14}
+              label={t("Points")}
+              placeholder={"1  602010.25  2388015.40  135.20"}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+            />
+          </>
+        )}
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} disabled={action.busy}>
           {t("Cancel")}
         </Button>
-        <Button
-          variant="contained"
-          disabled={action.busy || !name.trim() || !text.trim()}
-          onClick={() =>
-            action.run(
-              () =>
-                api("/api/rovers/targets", {
-                  method: "POST",
-                  body: { name, text },
-                }),
-              (answer) => onDone(answer.id),
-            )
-          }
-        >
-          {t("Load")}
-        </Button>
+        {seen ? (
+          <>
+            <Button
+              disabled={action.busy}
+              onClick={() => {
+                setSeen(null);
+                action.setNotice(null);
+              }}
+            >
+              {t("Back")}
+            </Button>
+            {seen.exists && (
+              <Button disabled={action.busy} onClick={() => load("replace")}>
+                {t("Replace the old one")}
+              </Button>
+            )}
+            <Button
+              variant="contained"
+              disabled={action.busy}
+              onClick={() => load(seen.exists ? "both" : undefined)}
+            >
+              {t(seen.exists ? "Keep both" : "Right, load")}
+            </Button>
+          </>
+        ) : (
+          <Button
+            variant="contained"
+            disabled={action.busy || !name.trim() || !text.trim()}
+            onClick={() => look()}
+          >
+            {t("Check the list")}
+          </Button>
+        )}
       </DialogActions>
     </Dialog>
   );
@@ -275,7 +392,10 @@ export default function Stakeout() {
     [form, setForm] = useState("");
   const resource = useResource("/api/rovers/targets", 10000),
     live = useResource("/api/rovers/live", chosen ? 1000 : 5000),
-    measured = useResource(asked ? `/api/rovers/points?ids=${asked}` : null, 0);
+    measured = useResource(
+      asked ? `/api/rovers/points?ids=${asked}` : null,
+      10000,
+    );
   const lists = resource.data?.lists || [],
     list = lists.find((l) => l.id === picked) || lists[0],
     rovers = (live.data?.items || []).filter((r) => r.online),
@@ -284,8 +404,12 @@ export default function Stakeout() {
     chosen[0] === "p"
       ? measured.data?.items?.[0]
       : lists
+          .filter((l) => l.same)
           .flatMap((l) => l.targets)
           .find((item) => `t${item.id}` === chosen);
+  // Numbers of two ties must never meet: the page waits until both are of one.
+  const source = chosen[0] === "p" ? measured.data : resource.data,
+    agreed = source?.tie === live.data?.tie;
   const away = (item) =>
     rover?.fresh && rover.x != null ? aim(item, rover).way : null;
   const done = list?.targets.filter((item) => item.done).length;
@@ -335,9 +459,28 @@ export default function Stakeout() {
           )}
         </Alert>
       )}
-      {target && target.x != null && (
-        <Guide target={target} rover={rover} onStop={() => setChosen("")} />
-      )}
+      {target &&
+        target.x != null &&
+        (agreed ? (
+          <Guide target={target} rover={rover} onStop={() => setChosen("")} />
+        ) : (
+          <Alert severity="warning" sx={{ mb: 3 }}>
+            {t("The tie of the coordinates has changed. Wait a few seconds.")}
+          </Alert>
+        ))}
+      {chosen &&
+        !target &&
+        (chosen[0] === "t" ? resource.data : measured.data) && (
+          <Alert
+            severity="warning"
+            sx={{ mb: 3 }}
+            onClose={() => setChosen("")}
+          >
+            {t(
+              "The way is stopped: the point, its list or the coordinate system has changed. Choose the point again.",
+            )}
+          </Alert>
+        )}
       <Panel>
         <ResourceState
           resource={{
@@ -404,7 +547,28 @@ export default function Stakeout() {
                 </Button>
               )}
             </Stack>
-            {!list.same && (
+            {list.check && (
+              <Alert
+                severity="warning"
+                sx={{ mb: 2 }}
+                action={
+                  canEdit && (
+                    <Button
+                      color="inherit"
+                      size="small"
+                      onClick={() => setForm("agree")}
+                    >
+                      {t("Checked")}
+                    </Button>
+                  )
+                }
+              >
+                {t(
+                  "The tie of the coordinates has changed since this list was loaded, or is not known. Stand on a point you know, compare X, Y and the height, then press “Checked”.",
+                )}
+              </Alert>
+            )}
+            {!list.same && !list.check && (
               <Alert severity="warning" sx={{ mb: 2 }}>
                 {t(
                   "This list was loaded in another coordinate system. Return to it or load the list again.",
@@ -463,6 +627,20 @@ export default function Stakeout() {
             setPicked(id);
             setForm("");
             resource.refresh();
+          }}
+        />
+      )}
+      {form === "agree" && list && (
+        <Confirm
+          title={t("Is the list {0} right in the present tie?", [list.name])}
+          description="The numbers of the list stay as they are. If the project was made in the old tie, they lead to a wrong place."
+          onClose={() => setForm("")}
+          onConfirm={async () => {
+            const answer = await api(`/api/rovers/targets/${list.id}/agree`, {
+              method: "POST",
+            });
+            resource.refresh();
+            return answer;
           }}
         />
       )}

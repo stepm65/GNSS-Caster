@@ -38,11 +38,14 @@ class BotTests(unittest.TestCase):
         self.objects = [{'id': 4, 'name': 'Shed <1>', 'code': '', 'now': [('r1', 'x<1>')], 'started': 1_800_000_000, 'ended': 1_800_000_900, 'points': 11,
                          'rovers': ['r'], 'distance': 120.0},
                         {'id': 3, 'name': '', 'code': 'c', 'now': [], 'started': 1_800_000_000, 'ended': 1_800_000_900, 'points': 1, 'rovers': [], 'distance': None}]
+        self.tie = 's#1'
+        self.seen = {'swap': 'nyxh', 'options': ['nyxh'], 'flat': 1, 'twins': 0, 'far': {'name': 'Z', 'metres': 5000}, 'count': 3, 'exists': False,
+                     'rows': [{'name': 'К<1>', 'x': 1.0, 'y': 2.0, 'h': None, 'code': '45'}]}
         self.survey = NS(live=lambda: [ROVER], points=lambda **asked: ([POINT], {}), count=lambda *since, **asked: 1,
                          surveys=lambda number=None, limit=9: [item for item in self.objects if number in (None, item['id'])][:limit],
                          begin=Mock(return_value=4), begin_from=Mock(return_value=4), change=Mock(return_value=True), set_code=Mock(), set_kind=Mock(), go_on=Mock(),
                          begin_line=Mock(return_value='Fence 2'), lines_of=lambda i: [('a&b', 9), ('Wall', 8)], point=lambda i: (POINT if i == 9 else None, {}),
-                         configure=Mock(return_value={'pole': 2.086}), rename=Mock(), file=Mock(), targets=lambda: self.lists, seek=lambda key: self.targets.get(key), gaps=lambda number: self.gaps, load_targets=Mock(return_value=(2, 3)), photo=Mock(return_value=1), drop=Mock(return_value=True), bring_back=Mock(return_value=True), rest=Mock(return_value=True), resume=Mock(return_value=1500), day=lambda since, until: self.day)
+                         configure=Mock(return_value={'pole': 2.086}), rename=Mock(), file=Mock(), targets=lambda: self.lists, seek=lambda key: self.targets.get(key), gaps=lambda number: self.gaps, load_targets=Mock(return_value=(2, 3)), preview_targets=Mock(side_effect=lambda name, text, layout=None: {**self.seen, 'layout': layout or 'nxyh'}), agree_targets=Mock(return_value=True), tie=lambda: self.tie, photo=Mock(return_value=1), drop=Mock(return_value=True), bring_back=Mock(return_value=True), rest=Mock(return_value=True), resume=Mock(return_value=1500), day=lambda since, until: self.day)
         self.lists, self.targets, self.gaps = [], {}, []
         self.day = {'points': 12, 'rovers': [{'rover': 'r <1>', 'first': 1_800_000_000, 'last': 1_800_020_000, 'points': 12, 'seconds': 14400, 'fixed': 13900, 'metres': 5320}],
                     'objects': [{**self.objects[0], 'today': 11, 'drawn': 2}, {**self.objects[1], 'today': 1, 'drawn': 0}]}
@@ -316,8 +319,8 @@ class BotTests(unittest.TestCase):
         tap = lambda path, person=9: self.tap(path, 'group', person, -6)
         self.assertIn('no points of a project', str(tap('stake')))
         done = {'name': '9', 'dx': 0.012, 'dy': -0.004, 'dh': None}
-        self.lists = [{'id': 1, 'name': 'Other', 'same': False, 'targets': []},
-                      {'id': 2, 'name': 'House <1>', 'same': True, 'targets': [
+        self.lists = [{'id': 1, 'name': 'Other', 'same': False, 'check': False, 'targets': []},
+                      {'id': 2, 'name': 'House <1>', 'same': True, 'check': False, 'targets': [
                           {'id': 5, 'name': 'A1', 'x': 1.0, 'y': 2.0, 'h': None, 'done': done}, {'id': 6, 'name': 'far', 'x': 1501.0, 'y': 2.0, 'h': 2.0, 'done': None},
                           {'id': 7, 'name': 'near', 'x': 3.0, 'y': 2.0, 'h': 2.0, 'done': None}]}]
         shown = json.loads(tap('stake')[-1][1]['reply_markup'])['inline_keyboard']
@@ -400,15 +403,86 @@ class BotTests(unittest.TestCase):
         self.assertEqual((send(None, document=file), send(49, document=file)), ([], []))
         self.assertIn('is needed', str(send(document={**file, 'file_name': 'plan.dwg'})))
         self.survey.load_targets.assert_not_called()
-        self.survey.load_targets.side_effect = ValueError('No points in the list')
+        understood = self.survey.preview_targets.side_effect
+        self.survey.preview_targets.side_effect = ValueError('No points in the list')
         self.assertIn('No points in the list', str(send(document=file)))
-        self.survey.load_targets.side_effect = None
-        self.assertIn('Points loaded: 3', str(send(document=file)))
-        self.survey.load_targets.assert_called_with('Дом 12', 'К1 1 2 3')
+        self.survey.preview_targets.side_effect = understood
+        tap = lambda path, person=9: str(self.tap(path, 'group', person, -6))
+        # Nothing is loaded before a person says that the lines are understood.
+        text = str(send(document=file))
+        self.assertIn('К&lt;1&gt;', text)
+        self.assertIn('H —', text)
+        self.assertIn('Point Z is 5.0 km away', text)
+        self.assertIn('Without a height: 1', text)
+        self.assertIn('put:ok', text)
+        self.survey.load_targets.assert_not_called()
+        self.assertIn('no longer waiting', tap('put:ok', 8))        # another person
+        tap('put:swap')
+        self.assertIn('Points loaded: 3', tap('put:ok'))
+        self.survey.load_targets.assert_called_once_with('Дом 12', 'К1 1 2 3', 'nyxh', None)
         self.assertIn('points of a project Дом 12', str(self.journal.call_args_list))
-        self.tap('load', 'group', 9, -6)
-        self.assertIn('Points loaded: 3', str(send(text='К1 1 2 3\nК2 4 5 6')))
-        self.assertEqual(self.survey.load_targets.call_args.args[1], 'К1 1 2 3\nК2 4 5 6')
+        self.assertIn('no longer waiting', tap('put:ok'))           # twice
+        # There is a list with this name: it is not replaced in silence.
+        self.seen = {**self.seen, 'exists': True}
+        tap('load')
+        text = str(send(text='К1 1 2 3\nК2 4 5 6'))
+        self.assertIn('put:both', text)
+        self.assertIn('put:replace', text)
+        self.assertNotIn('put:ok', text)
+        tap('put:ok')
+        self.assertEqual(self.survey.load_targets.call_count, 1)
+        tap('put:both')
+        self.assertEqual(self.survey.load_targets.call_args.args, (self.survey.load_targets.call_args.args[0], 'К1 1 2 3\nК2 4 5 6', 'nxyh', 'both'))
+        tap('load')
+        send(text='К1 1 2 3')
+        tap('put:no')
+        self.assertEqual(self.survey.load_targets.call_count, 2)
+        self.assertEqual(self.bot.drafts, {})
+
+    def test_a_list_waits_for_a_check_after_another_tie(self):
+        self.settings.update(chat_id='-6', crew=True, token='77:x')
+        self.answers['getChatMember'] = {'ok': True, 'result': {'status': 'member'}}
+        self.lists = [{'id': 2, 'name': 'House', 'same': False, 'check': True, 'targets': []}]
+        text = str(self.tap('stake', 'group', 9, -6))
+        self.assertIn('administrator confirms', text)
+        self.assertNotIn('agree', text)
+        self.tap('agree:2', 'group', 9, -6)
+        self.survey.agree_targets.assert_not_called()
+        self.assertIn('agree:2', str(self.tap('stake')))
+        self.tap('agree:2')
+        self.survey.agree_targets.assert_called_once_with(2)
+
+    def test_guidance_ends_with_its_chat_its_tie_and_its_list(self):
+        def start():
+            self.calls.clear()
+            self.bot.guides.clear()
+            self.settings.update(chat_id='-6', crew=True, token='77:x', points=True, commands_enabled=True)
+            self.answers['getChatMember'] = {'ok': True, 'result': {'status': 'member'}}
+            self.answers['sendMessage'] = {'ok': True, 'result': {'message_id': 70}}
+            self.targets, self.tie = {'t7': {'name': 'near', 'x': 3.0, 'y': 2.0, 'h': 2.0}}, 's#1'
+            self.survey.live = lambda: [dict(ROVER)]
+            self.tap('seek:t7', 'group', 9, -6)
+            self.assertEqual(len(self.bot.guides), 1)
+            self.survey.live = lambda: [{**ROVER, 'x': 2.5}]
+            self.calls.clear()
+        for change in ({'chat_id': '-7'}, {'token': '78:y'}, {'points': False}, {'crew': False}, {'commands_enabled': False}):
+            with self.subTest(change):
+                start()
+                self.settings.update(change)
+                self.bot.lead(time.monotonic() + 10)
+                self.assertEqual((self.calls, self.bot.guides), ([], {}))       # not a word to the old chat
+        for name, change in (('tie', lambda: setattr(self, 'tie', 's#2')), ('deleted', self.forget), ('replaced', lambda: setattr(self, 'targets', {'t7': {'name': 'near', 'x': 9.0, 'y': 2.0, 'h': 2.0}}))):
+            with self.subTest(name):
+                start()
+                change()
+                self.bot.lead(time.monotonic() + 10)
+                text, = [params['text'] for method, params in self.calls if method == 'editMessageText']
+                self.assertIn('Do not use the last numbers', text)
+                self.assertNotIn('north', text)
+                self.assertEqual(self.bot.guides, {})
+
+    def forget(self):
+        self.targets = {}
 
     def test_a_photo_is_an_answer_to_a_point(self):
         self.settings.update(chat_id='6', crew=True, token='77:x')

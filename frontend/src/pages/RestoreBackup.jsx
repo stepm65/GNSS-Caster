@@ -256,6 +256,8 @@ export default function RestoreBackup({ filename, onClose, onStarted }) {
                           preview.extras[name].total,
                           preview.extras[name].new,
                         ])}
+                        {preview.extras[name].other > 0 &&
+                          ` ${t("The same name, but other content: {0}. Those on the caster stay, the ones from the backup are not added.", [preview.extras[name].other])}`}
                       </Box>
                     ),
                 )}

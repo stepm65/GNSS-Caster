@@ -407,21 +407,29 @@ def extra_rows(db, name, table, link=None):
 
 
 def extra_info(source, name, target):
-    """How many plans or lists the archive has and how many of them are not here."""
-    whole = EXTRAS[name]['whole']
+    """How many plans or lists the archive has, how many of them are not here,
+    and how many have the name of another one that is here and will stay."""
+    whole, part, link = (EXTRAS[name][key] for key in ('whole', 'part', 'link'))
+
+    def digest(rows):
+        total = hashlib.sha256()
+        for row in rows:
+            total.update(json.dumps([value for key, value in row.items() if key not in ('id', link)]).encode())
+        return total.digest()
     with closing(open_extra(source, name)) as db:
-        names = {row['name'] for row in extra_rows(db, name, whole) if row.get('done', 1)}
-        for _ in extra_rows(db, name, EXTRAS[name]['part']):
-            pass
-    here = set()
+        names = {row['name']: digest(extra_rows(db, name, part, row['id'])) for row in list(extra_rows(db, name, whole)) if row.get('done', 1)}
+    here = {}
     if Path(target).exists():
         with closing(sqlite3.connect(Path(target).resolve().as_uri() + '?mode=ro', uri=True, timeout=5)) as db:
             try:
-                here = {row[0] for row in db.execute(f'SELECT name FROM {whole}')}
+                columns = list(EXTRAS[name]['columns'][part])
+                for number, title in db.execute(f'SELECT id, name FROM {whole}').fetchall():
+                    if title in names:
+                        here[title] = digest(dict(zip(columns, row)) for row in db.execute(f'SELECT {",".join(columns)} FROM {part} WHERE {link}=? ORDER BY id', (number,)))
             except sqlite3.DatabaseError as error:
                 if isinstance(error, sqlite3.OperationalError) and 'no such table' not in str(error):
                     raise
-    return {'total': len(names), 'new': len(names - here)}
+    return {'total': len(names), 'new': len(names.keys() - here.keys()), 'other': sum(names[title] != value for title, value in here.items())}
 
 
 def merge_extra(source, target):

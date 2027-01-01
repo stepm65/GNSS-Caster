@@ -19,22 +19,52 @@ class StakeoutTests(unittest.TestCase):
         self.store.init_app(NS(config={'INSTANCE_DIR': folder.name}))
 
     def test_lists_of_many_programs_are_read(self):
-        parse, a = self.ns['parse'], [('1', 602010.25, 2388015.4, 135.2), ('2', 602011.0, 2388016.0, 135.0)]
+        a = [('1', 602010.25, 2388015.4, 135.2), ('2', 602011.0, 2388016.0, 135.0)]
         for text in ('1 602010.25 2388015.40 135.20\n2 602011 2388016 135',
                      '\ufeffИмя;X;Y;H\r\n1;602010,25;2388015,40;135,20\r\n2;602011;2388016;135;угол\r\n\r\n',
                      '1,602010.25,2388015.40,135.20,fence\n2,602011,2388016,135,',
                      '1\t2388015.40\t602010.25\t135.20\n2\t2388016\t602011\t135',
                      '1,fence,2388015.40,602010.25,135.20\n2,,2388016,602011,135',
                      '602010.25 2388015.40 135.20\n602011 2388016 135',
+                     'Код;Имя;East;North;Z\nугол;1;2388015.40;602010.25;135.20\n;2;2388016;602011;135',
                      '2388015,40 602010,25 135,20\n2388016 602011 135'):
             with self.subTest(text):
-                self.assertEqual(parse(text, PLACES), a)
-        self.assertEqual(parse('К-1; 602010; 2388015', PLACES), [('К-1', 602010.0, 2388015.0, None)])
-        self.assertEqual(parse('1 602010 2388015 130'), [('1', 602010.0, 2388015.0, 130.0)])
+                self.assertEqual([item[:4] for item in self.read(text, PLACES)['items']], a)
+        self.assertEqual(self.read('К-1; 602010; 2388015', PLACES)['items'], [('К-1', 602010.0, 2388015.0, None, '')])
+        self.assertEqual(self.read('1 602010 2388015 130')['items'], [('1', 602010.0, 2388015.0, 130.0, '')])
+        self.assertEqual(self.read('К1 1 2 3\nК2 4 5 6')['items'][0], ('К1', 1.0, 2.0, 3.0, ''))     # a plane of a small object
         for text, words in (('', 'No points'), ('hello', 'No points'), ('1 602010 2388015 130\nhello', 'Invalid line'), ('1 5000000 14000000 130', 'far from the work'),
                             ('1 602010 2388015 130\n' * 5001, 'Too many'), ('x' * 1_000_001, 'Too many')):
             with self.assertRaisesRegex(ValueError, words):
-                parse(text, PLACES)
+                self.read(text, PLACES)
+
+    def read(self, *args):
+        return self.ns['read_list'](*args)
+
+    def test_a_cell_never_takes_the_place_of_another(self):
+        # The height is not given, the code is a number.
+        for places in (PLACES, ()):
+            self.assertEqual(self.read('1;602010;2388015;;45', places)['items'], [('1', 602010.0, 2388015.0, None, '45')])
+            self.assertEqual(self.read('1;602010;2388015;;45', places)['flat'], 1)
+            for text in ('1;602010;abc;135', '1;602010;;135', '1;602010;2388015;abc', '1;602010;2388015;130\n2;602011;23 88016;131'):
+                with self.subTest(text), self.assertRaisesRegex(ValueError, 'Invalid line|far from'):
+                    self.read(text, places)
+        # Without a name.
+        self.assertEqual(self.read('602010 2388015 135\n602020 2388020 136')['items'][1], ('2', 602020.0, 2388020.0, 136.0, ''))
+        # One point with a typo is told.
+        good = '\n'.join(f'{i};{602000 + i};2388000;100' for i in range(5))
+        self.assertIsNone(self.read(good, PLACES)['far'])
+        self.assertEqual(self.read(good + '\n9;602900;2388000;100', PLACES)['far']['name'], '9')
+        with self.assertRaisesRegex(ValueError, 'Invalid line of a list: 9;'):
+            self.read(good + '\n9;802000;2388000;100', PLACES)
+        found = self.read('1 602010 2388015 130\n1 602011 2388016 130', PLACES)
+        self.assertEqual((found['layout'], found['twins'], found['swap']), ('nxyh', 1, None))
+        # Nothing tells which number is X: a person does.
+        found = self.read('1 1000 2000 130')
+        self.assertEqual((found['layout'], found['swap']), ('nxyh', 'nyxh'))
+        self.assertEqual(self.read('1 1000 2000 130', (), 'nyxh')['items'][0][1:3], (2000.0, 1000.0))
+        with self.assertRaisesRegex(ValueError, 'Invalid request'):
+            self.read('1 1000 2000 130', (), 'other')
 
     def test_the_way_to_a_point(self):
         go = self.ns['aim']({'x': 103.0, 'y': 196.0, 'h': 50.0}, 100.0, 200.0, 49.5)
@@ -55,7 +85,15 @@ class StakeoutTests(unittest.TestCase):
         self.assertEqual((self.store.lists(), self.store.target(1), self.store.remove(1), list(self.folder.iterdir())), ([], None, False, []))
         first = self.store.load(' Дом ', [('1', 1.0, 2.0, None), ('2', 3.0, 4.0, 5.0)], 's')
         other = self.store.load('Склад', [('1', 1.0, 2.0, None)], 's')
-        again = self.store.load('Дом', [('9', 1.0, 2.0, 3.0)], 's')
+        with self.assertRaisesRegex(ValueError, 'there is one'):
+            self.store.load('Дом', [('9', 1.0, 2.0, 3.0)], 's')
+        self.assertEqual(len(self.store.lists(first)), 1)
+        both = self.store.load('Дом', [('8', 1.0, 2.0, 3.0)], 's', 'both')
+        self.assertEqual((self.store.lists(both)[0]['name'], self.store.has('Дом (2)'), self.store.has('Гараж')), ('Дом (2)', True, False))
+        self.store.remove(both)
+        again = self.store.load('Дом', [('9', 1.0, 2.0, 3.0)], 's', 'replace')
+        self.assertTrue(self.store.agree(again, 's#1') and self.store.agree(again, 's'))
+        self.assertFalse(self.store.agree(999, 's'))
         self.assertEqual([(item['id'], item['name'], len(item['targets'])) for item in self.store.lists()], [(again, 'Дом', 1), (other, 'Склад', 1)])
         self.assertNotEqual(first, again)
         target, own = self.store.target(self.store.lists(again)[0]['targets'][0]['id'])

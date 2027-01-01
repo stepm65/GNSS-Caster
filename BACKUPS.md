@@ -66,4 +66,26 @@ Tests use temporary SQLite databases and plain/encrypted archives, actual parser
 
 Since 3.16 an archive also holds `rover_points.sqlite`: points, tracks and recording settings of the rovers (System settings, backup rules, `backup_rover_points`). A restore merges it: a point is known by the name of the rover and the second it began, missing points are added, points on the caster are never replaced or removed. Objects travel with their points and drawn lines: an object is known by the second it began, and an archive made before 3.17 has its points sorted into objects again. Recording settings follow the archive. Archives without this file restore as before and leave the points alone.
 
-An unencrypted archive goes to Telegram without this file unless points are allowed in the bot (`telegram_points`); the copy on the caster and in other storage is complete.
+Since 3.28 it also holds `targets.sqlite` (lists of points to set out) and `drawings.sqlite` (old plans, while their compressed size is at most 90 MB). A restore adds those whose name is not on the caster. With an equal name the one on the caster stays; the preview counts equal names with other content.
+
+## What goes where
+
+| Data | Copy on the caster | Telegram | Outside storage |
+| --- | --- | --- | --- |
+| Settings, accounts, receivers, rovers (`db.sqlite`) | yes | only inside an encrypted copy | only inside an encrypted copy |
+| Points, tracks, objects, lists to set out, old plans | yes, unless switched off | only inside an encrypted copy | only inside an encrypted copy |
+| Photos of points | no | no | separate encrypted parcels, `photos_….sqlite.enc` |
+
+Since 3.29 an archive that is not encrypted is never uploaded to Telegram, whatever the other settings are: the bot only tells that the copy is ready. An archive above the limit of Telegram bots is not uploaded either. If the encryption setting cannot be read, nothing leaves the caster and the error is told.
+
+## Photos of points
+
+Photos are kept in `photos.sqlite` on the caster (up to 1 GB). When outside storage is set up and encryption is on, new ones are sent there within half an hour. Each photo remembers which storage has it. Deleting a photo on the caster does not delete it from the storage, and a later return brings it back.
+
+To move to a new caster:
+
+1. Restore the backup, so that the points are there.
+2. Set up the same outside storage and the encryption passphrase.
+3. Press “Bring photos back to the caster”. If the passphrase was changed in the past, type the old one too and repeat for each older passphrase.
+
+A photo finds its point by the name of the rover and the second the point began, as points themselves do in a restore. Photos without a point are kept and counted; they appear at the point once it is restored. Parcels made by 3.28 do not name the rover and find their point by its old number, so restore them onto a caster with the points of the same backup.

@@ -389,6 +389,11 @@ const ACTIONS = [
   ["rovers/drawings/*/delete", "{0} deleted an old plan"],
   ["rovers/targets", "{0} loaded points of a project {1}", "name"],
   ["rovers/targets/*/delete", "{0} deleted points of a project"],
+  [
+    "rovers/targets/*/agree",
+    "{0} confirmed points of a project in the new tie",
+  ],
+  ["rovers/targets/preview", "{0} looked at a list of points of a project"],
   ["rovers/photos/*/delete", "{0} deleted a photo of a point"],
   ["rovers/sheet/font", "{0} changed the font of plans"],
   ["rovers/sheet", "{0} changed the stamp of plans"],
