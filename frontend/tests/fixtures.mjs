@@ -308,7 +308,7 @@ export function fixture(pathname) {
       system: {
         hostname: "caster.local",
         platform: "Linux",
-        version: "3.27.0",
+        version: "3.28.0",
       },
       resources: {
         cpu_percent: 12.8,
@@ -849,6 +849,7 @@ export function fixture(pathname) {
         secrets_set: ["access_key", "secret_key"],
       },
       encryption_ready: true,
+      photos: { total: 12, waiting: 3, error: "" },
       task: { status: "idle" },
       public_key: "",
       state: {

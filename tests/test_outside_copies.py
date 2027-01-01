@@ -83,6 +83,23 @@ class OutsideCopyTests(unittest.TestCase):
                 remote.check_config({'type': 'webdav', 'url': self.url + '/dav', 'prefix': 'one/',
                                      'user': 'me', 'password': 'secret', 'keep': 2}))
 
+    def test_parcels_of_photos_are_sent_listed_and_never_pruned(self):
+        name = 'photos_20270101_120000_1-7.sqlite.enc'
+        for config in self.configs():
+            Store.files = {}
+            remote.put_photos(config, self.archive(name, b'photos'))
+            for day in NAMES:
+                remote.upload(config, self.archive(day))
+            self.assertEqual(remote.photo_parcels(config), [name])
+            self.assertEqual([item['filename'] for item in remote.copies(config)], sorted(NAMES[-2:], reverse=True))
+            remote.get_photos(config, name, self.folder / 'back')
+            self.assertEqual((self.folder / 'back').read_bytes(), b'photos')
+            for wrong in ('photos_20270101_120000_1-7.sqlite', '../x', NAMES[0]):
+                with self.assertRaises(remote.StorageError):
+                    remote.get_photos(config, wrong, self.folder / 'back')
+            with self.assertRaises(remote.StorageError):
+                remote.put_photos(config, self.archive('photos.sqlite'))
+
     def archive(self, name, data=b'sealed'):
         (self.folder / name).write_bytes(data)
         return self.folder / name

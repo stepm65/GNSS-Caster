@@ -267,3 +267,23 @@ test("the port 80 method explains the temporary forwarding", async ({
   await expect(page.getByLabel(/DNS server address/)).toHaveCount(0);
   await axe(page);
 });
+
+test("photos of points go outside and come back", async ({ page }) => {
+  const sent = [];
+  await page.route("**/api/system/backups/remote/photos", (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ status: 202, json: {} });
+  });
+  await page.goto("/backups");
+  await expect(
+    page.getByText("On the caster: 12, not sent yet: 3"),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Send new photos" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  await page
+    .getByRole("button", { name: "Bring photos back to the caster" })
+    .click();
+  await expect
+    .poll(() => sent)
+    .toEqual([{ action: "send" }, { action: "return" }]);
+});

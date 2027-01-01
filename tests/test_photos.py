@@ -1,5 +1,7 @@
 """Photos of points."""
+from contextlib import closing
 import io
+import sqlite3
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace as NS
@@ -48,6 +50,30 @@ class PhotoTests(unittest.TestCase):
         self.assertEqual(len(self.store.of(self.points)[1]), 20)
         self.store.add(self.points[1], JPEG, lambda: alive - {(1, 101)})     # those of a deleted point give their place
         self.assertEqual(list(self.store.of(self.points)), [2])
+
+    def test_parcels_carry_new_photos_to_another_caster(self):
+        parcel, other = self.folder / 'parcel', self.ns['Photos']()
+        self.assertEqual((self.store.pack(0, parcel), self.store.waiting(0), self.store.latest()), (None, (0, 0), 0))
+        (self.folder / 'other').mkdir()
+        other.init_app(NS(config={'INSTANCE_DIR': str(self.folder / 'other')}))
+        for i, point in enumerate(self.points):
+            self.store.add(point, JPEG + bytes([i]))
+        self.ns['MAX_PARCEL'] = self.store.pack.__globals__['MAX_PARCEL'] = 210      # two photos
+        after, sizes = 0, []
+        while found := self.store.pack(after, parcel):
+            sizes.append(found)
+            after = found[1]
+            self.assertEqual(other.unpack(parcel), found[1] - found[0] + 1)
+            self.assertEqual(other.unpack(parcel), 0)       # again: nothing is doubled
+            parcel.unlink()
+        self.assertEqual(sizes, [(1, 2), (3, 3)])
+        self.assertEqual((self.store.waiting(2), self.store.waiting(3)), ((3, 1), (3, 0)))
+        self.assertEqual(other.of(self.points), self.store.of(self.points))
+        with closing(sqlite3.connect(parcel)) as db, db:
+            db.execute('CREATE TABLE photo (point_id INTEGER, started INTEGER, taken INTEGER, body BLOB)')
+            db.execute("INSERT INTO photo VALUES (1, 2, 3, '<svg>')")
+        with self.assertRaisesRegex(ValueError, 'Invalid photo'):
+            other.unpack(parcel)
 
     def test_an_archive_has_safe_and_different_names(self):
         for point in self.points:

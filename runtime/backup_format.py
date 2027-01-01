@@ -35,10 +35,35 @@ SCHEMA_VERSION = 8
 MAX_ARCHIVE = 256 * 1024 ** 2
 MAX_EXPANDED = 2 * 1024 ** 3
 POINTS = 'rover_points.sqlite'   # measured by the rovers; absent before 3.16
-FILES = {'db.sqlite', 'config.yaml', 'config.py', 'app.tar.gz', POINTS}
+# Lists of points to set out and old plans; absent before 3.28. Each file has a
+# table of things that have a name, and a table of their parts.
+EXTRAS = {
+    'targets.sqlite': {
+        'label': 'Targets', 'whole': 'list', 'part': 'target', 'link': 'list_id', 'limit': 200,
+        'columns': {'list': {'id': int, 'name': str, 'system': str, 'loaded': int},
+                    'target': {'id': int, 'list_id': int, 'name': str, 'x': float, 'y': float, 'h': (float, None)}},
+        'schema': ('''CREATE TABLE IF NOT EXISTS list (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, system TEXT NOT NULL, loaded INTEGER NOT NULL)''',
+                   '''CREATE TABLE IF NOT EXISTS target (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT, list_id INTEGER NOT NULL, name TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL, h REAL)''',
+                   'CREATE INDEX IF NOT EXISTS target_list ON target(list_id)')},
+    'drawings.sqlite': {
+        'label': 'Old Plans', 'whole': 'drawing', 'part': 'part', 'link': 'drawing_id', 'limit': 16_000_000,
+        'columns': {'drawing': {'id': int, 'name': str, 'layers': str, 'system': str, 'x': float, 'y': float,
+                                'x0': (int, None), 'x1': (int, None), 'y0': (int, None), 'y1': (int, None), 'points': int, 'loaded': int, 'done': int},
+                    'part': {'id': int, 'drawing_id': int, 'body': str}},
+        'schema': ('''CREATE TABLE IF NOT EXISTS drawing (
+                            id INTEGER PRIMARY KEY, name TEXT NOT NULL, layers TEXT NOT NULL, system TEXT NOT NULL DEFAULT '',
+                            x REAL NOT NULL, y REAL NOT NULL, x0 INTEGER, x1 INTEGER, y0 INTEGER, y1 INTEGER,
+                            points INTEGER NOT NULL DEFAULT 0, loaded INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0)''',
+                   'CREATE TABLE IF NOT EXISTS part (id INTEGER PRIMARY KEY, drawing_id INTEGER NOT NULL, body TEXT NOT NULL)',
+                   'CREATE INDEX IF NOT EXISTS part_drawing ON part(drawing_id)')},
+}
+FILES = {'db.sqlite', 'config.yaml', 'config.py', 'app.tar.gz', POINTS, *EXTRAS}
 PAYLOAD = FILES | {'manifest.txt', 'manifest.json'}
 LABELS = {'db.sqlite': 'Database', 'config.yaml': 'Config',
-          'config.py': 'Python Config', 'app.tar.gz': 'App Archive', POINTS: 'Rover Points'}
+          'config.py': 'Python Config', 'app.tar.gz': 'App Archive', POINTS: 'Rover Points',
+          **{name: item['label'] for name, item in EXTRAS.items()}}
 # The tables of app/ntrip/points.py. Columns that a version added later stand
 # last in 'point' and may be missing in an older file.
 POINT_TABLES = {
@@ -340,6 +365,95 @@ def insert_row(db, table, row):
     db.execute(f'INSERT INTO {table}({",".join(names)}) VALUES ({",".join("?" * len(names))})', [row[name] for name in names])
 
 
+def open_extra(path, name):
+    """Read-only, after making sure that it is the file it should be."""
+    regular_file(path)
+    wanted = EXTRAS[name]['columns']
+    db = sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True, timeout=5)
+    try:
+        db.execute('PRAGMA query_only=ON')
+        db.execute('PRAGMA trusted_schema=OFF')
+        deadline = time.monotonic() + 60
+        db.set_progress_handler(lambda: int(time.monotonic() > deadline), 10000)
+        db.execute('BEGIN')
+        objects = db.execute("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").fetchall()
+        if any(kind not in ('table', 'index') or 'VIRTUAL TABLE' in str(sql).upper() for kind, _, sql in objects) \
+                or {item for kind, item, _ in objects if kind == 'table'} != wanted.keys() \
+                or any({row[1] for row in db.execute(f'PRAGMA table_xinfo({table})')} != columns.keys() for table, columns in wanted.items()):
+            raise BackupError('A file of plans or of points to set out is not supported')
+        if db.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
+            raise BackupError('A file of plans or of points to set out is damaged')
+        return db
+    except BaseException:
+        db.close()
+        raise
+
+
+def extra_rows(db, name, table, link=None):
+    columns, limit = EXTRAS[name]['columns'][table], EXTRAS[name]['limit']
+    where = (f" WHERE {EXTRAS[name]['link']}=?", (link,)) if link is not None else ('', ())
+    for row in db.execute(f'SELECT {",".join(columns)} FROM {table}{where[0]} ORDER BY id', where[1]):
+        item = dict(zip(columns, row))
+        for key, value in item.items():
+            kind = columns[key]
+            if value is None and isinstance(kind, tuple):
+                continue
+            kind = kind[0] if isinstance(kind, tuple) else kind
+            good = isinstance(value, str) and len(value) <= (limit if key in ('body', 'layers') else 200) if kind is str \
+                else type(value) is int or kind is float and type(value) is float and abs(value) < 1e12
+            if not good:
+                raise BackupError('A file of plans or of points to set out has wrong values')
+        yield item
+
+
+def extra_info(source, name, target):
+    """How many plans or lists the archive has and how many of them are not here."""
+    whole = EXTRAS[name]['whole']
+    with closing(open_extra(source, name)) as db:
+        names = {row['name'] for row in extra_rows(db, name, whole) if row.get('done', 1)}
+        for _ in extra_rows(db, name, EXTRAS[name]['part']):
+            pass
+    here = set()
+    if Path(target).exists():
+        with closing(sqlite3.connect(Path(target).resolve().as_uri() + '?mode=ro', uri=True, timeout=5)) as db:
+            try:
+                here = {row[0] for row in db.execute(f'SELECT name FROM {whole}')}
+            except sqlite3.DatabaseError as error:
+                if isinstance(error, sqlite3.OperationalError) and 'no such table' not in str(error):
+                    raise
+    return {'total': len(names), 'new': len(names - here)}
+
+
+def merge_extra(source, target):
+    """Add the plans and lists that this caster does not have; its own of the same name stay."""
+    name = Path(source).name
+    if name not in EXTRAS:
+        raise BackupError('A file of plans or of points to set out is not supported')
+    whole, part, link = (EXTRAS[name][key] for key in ('whole', 'part', 'link'))
+    added = kept = 0
+    with closing(open_extra(source, name)) as old, closing(sqlite3.connect(target, timeout=5)) as db, db:
+        db.execute('BEGIN IMMEDIATE')
+        for statement in EXTRAS[name]['schema']:
+            db.execute(statement)
+
+        def insert(table, row):
+            return db.execute(f'INSERT INTO {table}({",".join(row)}) VALUES ({",".join("?" * len(row))})', list(row.values())).lastrowid
+        for row in extra_rows(old, name, whole):
+            if not row.get('done', 1):
+                continue        # a plan that was being loaded at that moment
+            if db.execute(f'SELECT 1 FROM {whole} WHERE name=?', (row['name'],)).fetchone():
+                kept += 1
+                continue
+            number = row['id']
+            if db.execute(f'SELECT 1 FROM {whole} WHERE id=?', (number,)).fetchone():
+                row['id'] = None
+            row['id'] = insert(whole, row)
+            for item in extra_rows(old, name, part, number):
+                insert(part, {**item, 'id': None, link: row['id']})
+            added += 1
+    return {'added': added, 'kept': kept}
+
+
 def unique_json(pairs):
     result = {}
     for key, value in pairs:
@@ -359,6 +473,9 @@ def create_manifest(payload, app_version):
         raise BackupError('Database schema is not supported by this backup version')
     if (payload / POINTS).exists():
         open_points(payload / POINTS).close()
+    for name in EXTRAS:
+        if (payload / name).exists():
+            open_extra(payload / name, name).close()
     components = {name: {'size_bytes': regular_file(payload / name).st_size, 'sha256': digest(payload / name)}
                   for name in sorted(FILES) if (payload / name).exists()}
     manifest = {'format': FORMAT, 'format_version': FORMAT_VERSION, 'created_at': int(time.time()),
@@ -434,8 +551,9 @@ def inspect_payload(payload, target_database, app_version):
             'source_version': source_version, 'installed_version': app_version, 'created_at': created_at,
             'schema_version': archived['migration'], 'installed_schema_version': current['migration'],
             'components': [{'name': name, 'size_bytes': item['size_bytes'],
-                            'restored': name in ('db.sqlite', 'config.yaml', POINTS)} for name, item in components.items()],
+                            'restored': name in ('db.sqlite', 'config.yaml', POINTS, *EXTRAS)} for name, item in components.items()],
             'points': points_info(payload / POINTS, Path(target_database).with_name(POINTS)) if POINTS in components else None,
+            'extras': {name: extra_info(payload / name, name, Path(target_database).with_name(name)) for name in EXTRAS if name in components},
             'counts': archived['counts'], 'warnings': list(dict.fromkeys(warnings)), 'reasons': reasons,
             'restoration_mode': 'data-only'}
 
@@ -558,7 +676,7 @@ def main():
         resource.setrlimit(resource.RLIMIT_AS, (384 * 1024 ** 2, 384 * 1024 ** 2))
         resource.setrlimit(resource.RLIMIT_CPU, (180, 190))
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('manifest', 'preview', 'validate', 'extract', 'freeze', 'encrypt', 'decrypt', 'points'))
+    parser.add_argument('action', choices=('manifest', 'preview', 'validate', 'extract', 'freeze', 'encrypt', 'decrypt', 'points', 'extra'))
     parser.add_argument('path')
     parser.add_argument('target')
     parser.add_argument('version_file', nargs='?')
@@ -569,6 +687,9 @@ def main():
             return
         if args.action == 'points':
             print(json.dumps(merge_points(args.path, args.target)))
+            return
+        if args.action == 'extra':
+            print(json.dumps(merge_extra(args.path, args.target)))
             return
         if args.action in ('encrypt', 'decrypt'):
             secret = sys.stdin.read(4097)

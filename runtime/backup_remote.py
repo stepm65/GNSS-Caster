@@ -27,6 +27,7 @@ DATABASE = Path('/opt/gnss-caster/instance/db.sqlite')
 BACKUPS = Path('/opt/gnss-caster/backups')
 NAME = re.compile(r'backup_[A-Za-z0-9_.-]{1,180}\.tar\.gz\.enc')
 AUTOMATIC = re.compile(r'backup_[0-9]{8}_[0-9]{6}\.tar\.gz(?:\.enc)?')
+PHOTOS = re.compile(r'photos_[0-9]{8}_[0-9]{6}_[0-9]{1,12}-[0-9]{1,12}\.sqlite\.enc')    # never pruned: each has other photos
 PROBE = 'gnss-caster-connection-test.txt'
 MAX_ARCHIVE = 512 * 1024 * 1024
 MAX_LISTING = 4 * 1024 * 1024
@@ -341,6 +342,26 @@ def test(config):
 def copies(config):
     return sorted(({'filename': name, 'size_bytes': size} for name, size in storage(config).list().items()
                    if NAME.fullmatch(name)), key=lambda item: item['filename'], reverse=True)
+
+
+def photo_parcels(config):
+    return sorted(name for name in storage(config).list() if PHOTOS.fullmatch(name))
+
+
+def put_photos(config, path):
+    path = Path(path)
+    if not PHOTOS.fullmatch(path.name):
+        raise StorageError('Only encrypted backups are sent to outside storage')
+    place = storage(config)
+    place.put(str(path), path.name)
+    if place.list().get(path.name) != path.stat().st_size:
+        raise StorageError('The copy in the storage has a different size')
+
+
+def get_photos(config, name, path):
+    if not PHOTOS.fullmatch(str(name)):
+        raise StorageError('Invalid backup filename')
+    storage(config).get(name, str(path))
 
 
 def read_state():

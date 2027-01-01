@@ -281,6 +281,26 @@ class RoverPointTests(unittest.TestCase):
         self.assertEqual({row['id'] for row in self.store.points()}, {first['id'], second['id']})
         self.assertFalse(self.store.drop(999))
 
+    def test_what_is_not_finished_is_told(self):
+        place = lambda n, e, name, code='', **more: {'id': int(name), 'started': int(name), 'name': name, 'code': code, 'rover': 'r', 'rover_id': 1, 'survey_id': 1,
+                                                     'lat': 55 + n / 111320, 'lon': 83 + e / 63850, 'alt': 200.0, 'pole': 0.0, 'spread': 0.005, 'spread_h': 0.01, 'kind': '', 'note': '', **more}
+        far = lambda a, b: math.hypot((a[0] - b[0]) * 111320, (a[1] - b[1]) * 63850)
+        rows = [place(0, 0, '1', 'забор'), place(0, 20, '2', 'дом'), place(0, 30, '3', 'дом'), place(9, 30, '4', 'дом'),
+                place(20, 0, '5', 'вода'), place(20, 9, '6', 'вода', kind='well_water'), place(30, 0, '7', 'ЛЭП'), place(30, 50, '8', 'ЛЭП'),
+                place(40, 0, '9', spread=0.03), place(40, 20, '10'), place(40.01, 20.01, '11'), place(40, 20, '12', alt=203.0), place(50, 0, '13', kind='well', note='КК-1')]
+        survey = {'id': 1, 'lines': dict(self.store.LINES)}
+        tell = lambda: self.ns['gaps'](rows, self.ns['survey_lines'](rows, [survey], far), [survey, {'id': 2, 'lines': survey['lines']}], far)
+        self.assertEqual(tell(), {1: [('single', ['забор']), ('open', ['дом']), ('pipe', ['вода']), ('voltage', ['ЛЭП']), ('well', ['6']), ('spread', ['9']), ('twins', ['10 = 11'])]})
+        survey['lines'] = {**survey['lines'], 'closed': ['дом'], 'notes': {'вода': 'd-110', 'ЛЭП': '10'}}
+        rows = [row for row in rows if row['name'] not in ('1', '6', '9', '11')]
+        rows.append(place(20, 30, '14', 'вода'))
+        self.assertEqual(tell(), {})
+
+    def test_a_position_every_five_seconds_is_usual(self):
+        self.store.configure(1, {'record': True})
+        self.stay(step=6)
+        self.assertEqual(self.store.live(1, True)['problem'], '')
+
     def test_the_line_before_a_point(self):
         self.store.configure(1, {'record': True})
         for at in (0, 10, 20):

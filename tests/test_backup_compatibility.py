@@ -149,6 +149,65 @@ class CompatibilityTests(unittest.TestCase):
         with closing(sqlite3.connect(here)) as db:
             self.assertEqual(db.execute('SELECT lines FROM survey').fetchone()[0], lines)
 
+    def extra(self, path, name, things, parts=1):
+        whole, part, link = (backup.EXTRAS[name][key] for key in ('whole', 'part', 'link'))
+        more = (lambda i: {'loaded': 5, 'system': 's'}) if whole == 'list' else (lambda i: {'layers': '[]', 'x': 1.0, 'y': 2.0, 'loaded': 5, 'done': int(i != 99)})
+        item = {'name': '1', 'x': 1.5, 'y': 2.5} if whole == 'list' else {'body': '[1]'}
+        with closing(sqlite3.connect(path/name)) as db, db:
+            for statement in backup.EXTRAS[name]['schema']:
+                db.execute(statement)
+            add = lambda table, row: db.execute(f'INSERT INTO {table}({",".join(row)}) VALUES ({",".join("?" * len(row))})', list(row.values()))
+            for number, title in things:
+                add(whole, {'id': number, 'name': title, **more(number)})
+                for _ in range(parts):
+                    add(part, {link: number, **item})
+
+    def test_plans_and_lists_travel_in_the_archive(self):
+        for name, module, kind in (('targets.sqlite', 'stakeout', 'Targets'), ('drawings.sqlite', 'drawings', 'Drawings')):
+            with self.subTest(name):
+                folder = self.root/('caster-' + name)
+                folder.mkdir()
+                names = {'__name__': module}
+                exec(compile(SOURCE.split(f"cat > $APP/ntrip/{module}.py << 'EOF'\n", 1)[1].split('\nEOF\n', 1)[0], module, 'exec'), names)
+                caster = names[kind]()
+                caster.init_app(NS(config={'INSTANCE_DIR': str(folder)}))
+                with caster._database():
+                    pass
+                self.extra(self.payload, name, [(1, 'a'), (2, 'b'), (99, 'half')], parts=2)
+                shapes = []
+                for path in (folder/name, self.payload/name):       # the schema is the one of the caster
+                    with closing(sqlite3.connect(path)) as db:
+                        shapes.append([db.execute(f'PRAGMA table_info({table})').fetchall() for table in backup.EXTRAS[name]['columns']])
+                self.assertEqual(*shapes)
+                self.extra(self.root, name, [(2, 'a'), (3, 'own')])
+                self.manifest()
+                known = 3 if name.startswith('targets') else 2
+                result = backup.preview_archive(self.archive(), self.target, '3.4.1')
+                self.assertTrue(result['compatible'])
+                self.assertEqual(result['extras'][name], {'total': known, 'new': known - 1})
+                for expected in ({'added': known - 1, 'kept': 1}, {'added': 0, 'kept': known}):
+                    self.assertEqual(backup.merge_extra(self.payload/name, self.root/name), expected)
+                whole, part, link = (backup.EXTRAS[name][key] for key in ('whole', 'part', 'link'))
+                with closing(sqlite3.connect(self.root/name)) as db:
+                    self.assertEqual(dict(db.execute(f'SELECT w.name, COUNT(*) FROM {whole} w JOIN {part} p ON p.{link}=w.id GROUP BY w.id').fetchall()),
+                                     {'a': 1, 'own': 1, 'b': 2, **({'half': 2} if known == 3 else {})})
+                # To an empty caster.
+                self.assertEqual(backup.merge_extra(self.payload/name, folder/'new.sqlite')['added'], known)
+
+    def test_a_strange_file_of_plans_is_refused(self):
+        name = 'targets.sqlite'
+        for change, words in (('CREATE TABLE more(id)', 'not supported'), ('CREATE TRIGGER t AFTER INSERT ON list BEGIN DELETE FROM list; END', 'not supported'),
+                              ("UPDATE target SET x='far'", 'wrong values'), ('ALTER TABLE list ADD COLUMN more', 'not supported')):
+            with self.subTest(change):
+                (self.payload/name).unlink(missing_ok=True)
+                self.extra(self.payload, name, [(1, 'a')])
+                with closing(sqlite3.connect(self.payload/name)) as db, db:
+                    db.execute(change)
+                with self.assertRaisesRegex(backup.BackupError, words):
+                    backup.extra_info(self.payload/name, name, self.root/name)
+                with self.assertRaisesRegex(backup.BackupError, words):
+                    backup.merge_extra(self.payload/name, self.root/'here.sqlite')
+
     def test_points_return_to_an_empty_caster(self):
         source = self.payload/backup.POINTS
         self.points(source, [(7, 'a', 100, 53.1)], (100,), (3,))
